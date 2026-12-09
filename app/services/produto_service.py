@@ -1,31 +1,19 @@
-"""Serviço de produtos: alteração de preço e contrato de consulta do cardápio."""
+"""Serviço de produtos: alteração de preço e consulta do cardápio."""
 
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any
 
 from app.core.exceptions import BebidaNaoEncontradaError, OperacaoInvalidaError
 from app.core.modelos import ProdutoAtualizado
 from app.core.valores import para_centavos, validar_id
-from app.repositories.operador_repository import transacao
+from app.repositories.operador_repository import transacao, transacao_leitura
 
 
-def listar_produtos() -> list[dict[str, Any]]:
-    """Retorna o cardápio completo com preço, tempo de preparo e disponibilidade.
-
-    Regras envolvidas:
-        RN10 – o cardápio informa se cada bebida está disponível, isto é, se há
-        estoque suficiente para prepará-la agora.
-
-    Returns:
-        Lista de dicionários no formato aceito por
-        :class:`app.schemas.produto.ProdutoResponse`.
-
-    Raises:
-        NotImplementedError: Enquanto a regra de negócio não for implementada.
-    """
-    raise NotImplementedError("produto_service.listar_produtos ainda não foi implementado.")
+def listar_produtos() -> list[ProdutoAtualizado]:
+    """Retorna o cardápio e a disponibilidade das receitas (RN10)."""
+    with transacao_leitura() as repositorio:
+        return repositorio.listar_produtos()
 
 
 def alterar_preco(produto_id: int, preco: Decimal | float) -> ProdutoAtualizado:

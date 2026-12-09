@@ -6,11 +6,9 @@ Back-end de uma máquina de café automática desenvolvido em **Python + FastAPI
 A máquina física é apenas um cliente: toda a inteligência (cardápio, estoque,
 pagamento, preparo e manutenção) reside nesta API.
 
-> **Escopo atual:** controllers de cliente e operador, com serviços reais de
-> alteração de preço, manutenção, limpeza, estoque, relatório e login do
-> operador usando SQLite. Os serviços de cliente (crédito, pedidos, listagem de
-> produtos e status) continuam como contratos (`NotImplementedError`). A
-> aplicação não deve ser apresentada como um backend completo.
+> **Escopo atual:** cardápio, inserção de crédito, criação de pedidos e operações
+> do operador com persistência em SQLite. As rotas de status, troco, consulta e
+> cancelamento de pedidos ainda são contratos de serviço.
 
 ## Arquitetura em camadas
 
@@ -54,17 +52,28 @@ A camada de **API** apenas valida entradas (Pydantic), delega aos **serviços** 
 traduz as exceções de negócio em códigos HTTP. Nenhuma regra de negócio fica nos
 controllers.
 
-## Endpoints do cliente (implementados)
+## Endpoints do cliente
 
 | Método | Rota | Descrição | Sucesso |
 |---|---|---|---|
 | GET | `/produtos` | Cardápio (preço, tempo, disponibilidade) | 200 |
-| GET | `/status` | Estado da máquina e crédito atual | 200 |
-| POST | `/credito` | Insere crédito (RN01) | 200 |
-| POST | `/troco` | Devolve todo o crédito restante (RN06) | 200 |
+| GET | `/status` | Pendente. Estado da máquina e crédito atual | 200 |
+| POST | `/credito/` | Insere crédito e confirma o valor inserido (RN01) | 200 |
+| POST | `/credito` | Insere crédito e retorna o saldo acumulado | 200 |
+| POST | `/troco` | Pendente. Devolve todo o crédito restante (RN06) | 200 |
 | POST | `/pedidos` | Cria um pedido (RN02–RN04) | 201 |
-| GET | `/pedidos/{pedido_id}` | Consulta o status de um pedido | 200 |
-| POST | `/pedidos/{pedido_id}/cancelar` | Cancela um pedido em preparo (RN05) | 200 |
+| GET | `/pedidos/{pedido_id}` | Pendente. Consulta o status de um pedido | 200 |
+| POST | `/pedidos/{pedido_id}/cancelar` | Pendente. Cancela um pedido em preparo (RN05) | 200 |
+
+Para pedir um cappuccino, consulte `GET /produtos`, envie `{"valor": 10.00}`
+para `POST /credito/` e envie `{"produto": "Cappuccino", "acucar": 2}` para
+`POST /pedidos`. A resposta do pedido contém `{"id": 1}` em um banco novo.
+O formato anterior com `produto_id` continua retornando os detalhes do pedido.
+
+A disponibilidade do cardápio considera os insumos da receita, inclusive o copo.
+A quantidade de açúcar escolhida é verificada ao criar o pedido. O preparo
+vencido é concluído antes de outra inserção de crédito, pedido ou entrada em
+manutenção. A conclusão incrementa o contador de preparos para a limpeza.
 
 ## Endpoints do operador (implementados)
 
@@ -222,17 +231,6 @@ usuário e senha com `secrets.compare_digest` e devolve exatamente o
   os controllers finos e sem `try/except` repetidos.
 - **Validação de entrada no Pydantic** (valores de crédito da RN01, açúcar de 0 a
   3) e HTTP 400 para dados inválidos (em vez do 422 padrão do FastAPI).
-- **Serviços pendentes como contratos** (`NotImplementedError`); os três serviços
-  implementados têm testes de integração com persistência real.
-
-## Observação para o grupo
-
-No cardápio extraído do PDF há divergência entre a tabela e os exemplos de
-requisição/resposta (Cappuccino aparece como R$ 6,00 na tabela, mas R$ 6,50 nos
-exemplos; Chocolate quente, R$ 6,50 na tabela e R$ 7,00 nos exemplos). Como os
-preços são dados de domínio (camada de serviço), isso **não afeta a API**, mas
-deve ser alinhado antes de popular o cardápio.
-
 ## Persistência e configuração
 
 Consulte [database/README.md](database/README.md) para inicialização e migração.
@@ -267,8 +265,8 @@ acumulado em centavos inteiros com Decimal, sem `SUM` de floats.
 
 Os testes incluem HTTP com banco real, rollback, concorrência de reabastecimento,
 migração com referências, estoque, relatório, login e validação de configuração.
-Não substituem teste de implantação nem a implementação das regras de crédito,
-pedido, listagem de produtos e status do cliente.
+Os testes de integração do cliente verificam cardápio, cobrança, estoque e
+consistência do pedido no SQLite.
 
 ### Verificações de desenvolvimento
 

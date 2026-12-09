@@ -14,8 +14,18 @@ from fastapi import APIRouter, Path, status
 
 from app.api.responses import _erro
 from app.core.valores import ID_MAXIMO
-from app.schemas.credito import CreditoRequest, CreditoResponse, TrocoResponse
-from app.schemas.pedido import PedidoRequest, PedidoResponse
+from app.schemas.credito import (
+    CreditoInseridoResponse,
+    CreditoRequest,
+    CreditoResponse,
+    TrocoResponse,
+)
+from app.schemas.pedido import (
+    PedidoCriadoResponse,
+    PedidoPorNomeRequest,
+    PedidoRequest,
+    PedidoResponse,
+)
 from app.schemas.produto import ProdutoResponse
 from app.schemas.status import StatusResponse
 from app.services import (
@@ -63,18 +73,30 @@ def obter_status() -> dict[str, Any]:
     return status_service.obter_status()
 
 
+RESPOSTAS_CREDITO = {
+    **_erro(400, "Valor não aceito ou limite excedido.", "DADOS_INVALIDOS", "Valor não aceito."),
+    **_erro(409, "Máquina ocupada.", "MAQUINA_OCUPADA", "Há uma bebida em preparo."),
+    **_erro(503, "Máquina indisponível.", "MAQUINA_INDISPONIVEL", "A máquina está indisponível."),
+}
+
+
+@router.post(
+    "/credito/",
+    response_model=CreditoInseridoResponse,
+    summary="Insere crédito e devolve o valor inserido",
+    responses=RESPOSTAS_CREDITO,
+)
+def inserir_valor_credito(payload: CreditoRequest) -> CreditoInseridoResponse:
+    """Acumula o valor no saldo da máquina e confirma o valor inserido."""
+    credito_service.adicionar_credito(payload.valor)
+    return CreditoInseridoResponse(credito=float(payload.valor))
+
+
 @router.post(
     "/credito",
     response_model=CreditoResponse,
     summary="Insere crédito na máquina",
-    responses={
-        **_erro(
-            400,
-            "Valor de crédito não aceito.",
-            "DADOS_INVALIDOS",
-            "Valor de crédito não aceito.",
-        )
-    },
+    responses=RESPOSTAS_CREDITO,
 )
 def inserir_credito(payload: CreditoRequest) -> dict[str, Any]:
     """Insere um valor de crédito na máquina.
@@ -115,7 +137,7 @@ def devolver_troco() -> dict[str, Any]:
 
 @router.post(
     "/pedidos",
-    response_model=PedidoResponse,
+    response_model=PedidoResponse | PedidoCriadoResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Cria um novo pedido",
     responses={
@@ -151,7 +173,9 @@ def devolver_troco() -> dict[str, Any]:
         ),
     },
 )
-def criar_pedido(pedido: PedidoRequest) -> dict[str, Any]:
+def criar_pedido(
+    pedido: PedidoPorNomeRequest | PedidoRequest,
+) -> PedidoCriadoResponse | PedidoResponse:
     """Cria um novo pedido de bebida.
 
     Regras de negócio acionadas (executadas pelo serviço de pedidos):
@@ -164,9 +188,14 @@ def criar_pedido(pedido: PedidoRequest) -> dict[str, Any]:
         pedido: Bebida desejada e porções de açúcar.
 
     Returns:
-        Pedido criado no formato :class:`app.schemas.pedido.PedidoResponse`.
+        Identificador para pedidos por nome ou dados completos para pedidos por ID.
     """
-    return pedido_service.criar_pedido(pedido.produto_id, pedido.acucar)
+    if isinstance(pedido, PedidoPorNomeRequest):
+        criado = pedido_service.criar_pedido(pedido.produto, pedido.acucar)
+        return PedidoCriadoResponse(id=criado["id"])
+    return PedidoResponse.model_validate(
+        pedido_service.criar_pedido(pedido.produto_id, pedido.acucar)
+    )
 
 
 @router.get(

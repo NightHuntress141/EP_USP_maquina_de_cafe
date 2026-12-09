@@ -57,6 +57,12 @@ class CreditoResponse(BaseModel):
     credito: float = Field(..., description="Crédito acumulado atual.", examples=[10.00])
 
 
+class CreditoInseridoResponse(BaseModel):
+    """Valor aceito e inserido nesta operação."""
+
+    credito: float = Field(..., description="Valor inserido nesta operação.", examples=[10.00])
+
+
 class TrocoResponse(BaseModel):
     """Resposta da devolução de todo o crédito restante (RN06).
 
@@ -71,6 +77,7 @@ class TrocoResponse(BaseModel):
 
 __all__ = [
     "VALORES_CREDITO_ACEITOS",
+    "CreditoInseridoResponse",
     "CreditoRequest",
     "CreditoResponse",
     "TrocoResponse",

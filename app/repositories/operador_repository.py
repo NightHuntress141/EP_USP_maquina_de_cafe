@@ -78,34 +78,91 @@ class OperadorRepository:
         )
         self._conexao.execute("UPDATE maquina SET preparos_desde_limpeza = 0 WHERE id = 1")
 
-    def obter_produto(self, produto_id: int) -> ProdutoAtualizado | None:
-        """Consulta uma bebida e sua disponibilidade pela receita.
-
-        Args:
-            produto_id: Identificador validado pelo serviço.
-
-        Returns:
-            Dados públicos da bebida, ou None quando inexistente.
-        """
-        produto = self._conexao.execute(
-            "SELECT id, nome, preco_centavos, tempo_preparo_s FROM produto WHERE id = ?",
-            (produto_id,),
+    def obter_produto(self, identificador: int | str) -> ProdutoAtualizado | None:
+        """Consulta uma bebida pelo ID ou pelo nome cadastrado."""
+        if isinstance(identificador, str):
+            filtro = "nome = ?"
+        else:
+            filtro = "id = ?"
+        linha = self._conexao.execute(
+            "SELECT id, nome, preco_centavos, tempo_preparo_s FROM produto WHERE " + filtro,
+            (identificador,),
         ).fetchone()
-        if produto is None:
-            return None
-        receita = self._conexao.execute(
-            "SELECT r.quantidade, i.quantidade_atual FROM receita_item r "
+        return None if linha is None else self._produto(linha)
+
+    def listar_produtos(self) -> list[ProdutoAtualizado]:
+        """Lista o cardápio pela ordem dos identificadores."""
+        linhas = self._conexao.execute(
+            "SELECT id, nome, preco_centavos, tempo_preparo_s FROM produto ORDER BY id"
+        ).fetchall()
+        return [self._produto(linha) for linha in linhas]
+
+    def _produto(self, linha: sqlite3.Row) -> ProdutoAtualizado:
+        receita = self.obter_receita(linha["id"])
+        return {
+            "id": linha["id"],
+            "nome": linha["nome"],
+            "preco": linha["preco_centavos"] / 100,
+            "tempo_preparo": linha["tempo_preparo_s"],
+            "disponivel": bool(receita)
+            and all(atual >= necessario for _, atual, necessario in receita),
+        }
+
+    def obter_receita(self, produto_id: int) -> list[tuple[int, int, int]]:
+        """Retorna o ID do insumo, o estoque atual e o consumo da receita."""
+        linhas = self._conexao.execute(
+            "SELECT i.id, i.quantidade_atual, r.quantidade FROM receita_item r "
             "JOIN ingrediente i ON i.id = r.ingrediente_id WHERE r.produto_id = ?",
             (produto_id,),
-        ).fetchall()
-        return {
-            "id": produto["id"],
-            "nome": produto["nome"],
-            "preco": produto["preco_centavos"] / 100,
-            "tempo_preparo": produto["tempo_preparo_s"],
-            "disponivel": bool(receita)
-            and all(item["quantidade_atual"] >= item["quantidade"] for item in receita),
-        }
+        )
+        return [tuple(linha) for linha in linhas]
+
+    def obter_credito(self) -> Decimal:
+        """Lê o saldo em reais sem propagar a representação binária do SQLite."""
+        linha = self._conexao.execute("SELECT credito FROM maquina WHERE id = 1").fetchone()
+        if linha is None:
+            raise BancoIndisponivelError("Banco não inicializado corretamente.")
+        return Decimal(str(linha["credito"]))
+
+    def atualizar_credito(self, credito: Decimal) -> None:
+        self._conexao.execute("UPDATE maquina SET credito = ? WHERE id = 1", (str(credito),))
+
+    def registrar_movimento_credito(
+        self, tipo: str, valor: Decimal, pedido_id: int | None = None
+    ) -> None:
+        self._conexao.execute(
+            "INSERT INTO movimento_credito (id, pedido_id, tipo, valor, criado_em) "
+            "SELECT COALESCE(MAX(id), 0) + 1, ?, ?, ?, CURRENT_TIMESTAMP FROM movimento_credito",
+            (pedido_id, tipo, str(valor)),
+        )
+
+    def registrar_pedido(
+        self, produto_id: int, acucar: int, preco: Decimal, agora: datetime, termino: datetime
+    ) -> int:
+        linha = self._conexao.execute(
+            "INSERT INTO pedido (id, produto_id, acucar_porcoes, preco_cobrado, status, "
+            "criado_em, previsao_termino) "
+            "SELECT COALESCE(MAX(id), 0) + 1, ?, ?, ?, 'EM_PREPARO', ?, ? FROM pedido "
+            "RETURNING id",
+            (produto_id, acucar, str(preco), agora.isoformat(), termino.isoformat()),
+        ).fetchone()
+        return linha["id"]
+
+    def obter_preparo_atual(self) -> tuple[int, datetime] | None:
+        linha = self._conexao.execute(
+            "SELECT id, previsao_termino FROM pedido WHERE status = 'EM_PREPARO' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if linha is None:
+            return None
+        return linha["id"], _converter_data(linha["previsao_termino"])
+
+    def registrar_conclusao(self, pedido_id: int, contador: int, estado: EstadoMaquina) -> None:
+        self._conexao.execute("UPDATE pedido SET status = 'CONCLUIDO' WHERE id = ?", (pedido_id,))
+        self._conexao.execute(
+            "UPDATE maquina SET preparos_desde_limpeza = ?, estado = ? WHERE id = 1",
+            (contador, estado.value),
+        )
 
     def listar_ingredientes(self) -> list[Ingrediente]:
         """Lista os reservatórios e insumos em ordem determinística por ID.
@@ -225,7 +282,14 @@ class OperadorRepository:
         if "preco_centavos" not in colunas:
             raise BancoIndisponivelError("Inicialize ou migre o banco antes de iniciar a API.")
         self.obter_maquina()
-        for tabela in ("limpeza", "ingrediente", "receita_item", "pedido", "reabastecimento"):
+        for tabela in (
+            "limpeza",
+            "ingrediente",
+            "receita_item",
+            "pedido",
+            "reabastecimento",
+            "movimento_credito",
+        ):
             # Nomes constantes definidos pela aplicação, nunca fornecidos pelo cliente.
             if (
                 self._conexao.execute(
