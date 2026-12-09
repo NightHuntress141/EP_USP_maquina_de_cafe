@@ -13,6 +13,7 @@ from app.core.exceptions import (
 )
 from app.core.modelos import EstadoMaquina, ResultadoLimpeza, ResultadoManutencao
 from app.repositories.operador_repository import transacao
+from app.services.maquina_service import concluir_preparo_vencido
 
 
 def autenticar(usuario: str, senha: str) -> str:
@@ -63,6 +64,8 @@ def alterar_manutencao(acao: str) -> ResultadoManutencao:
     """
     if acao not in ("ENTRAR", "SAIR"):
         raise OperacaoInvalidaError("A ação deve ser ENTRAR ou SAIR.")
+    if acao == "ENTRAR":
+        concluir_preparo_vencido()
     with transacao() as repositorio:
         maquina = repositorio.obter_maquina()
         if acao == "ENTRAR":

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.core.valores import ID_MAXIMO
 
@@ -38,6 +39,19 @@ class PedidoRequest(BaseModel):
     )
 
 
+class PedidoPorNomeRequest(BaseModel):
+    """Pedido pelo nome exibido no cardápio."""
+
+    produto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+    acucar: int = Field(..., strict=True, ge=0, le=3, description="Porções de açúcar de 5 g.")
+
+
+class PedidoCriadoResponse(BaseModel):
+    """Identificador do pedido criado por nome."""
+
+    id: int
+
+
 class PedidoResponse(BaseModel):
     """Representação de um pedido criado ou consultado.
 
@@ -66,4 +80,10 @@ class PedidoResponse(BaseModel):
     )
 
 
-__all__ = ["PedidoRequest", "PedidoResponse", "StatusPedido"]
+__all__ = [
+    "PedidoCriadoResponse",
+    "PedidoPorNomeRequest",
+    "PedidoRequest",
+    "PedidoResponse",
+    "StatusPedido",
+]

@@ -1,32 +1,29 @@
-"""Contrato do serviço de crédito.
-
-A implementação real das regras de negócio (RN01 e RN06) é de responsabilidade
-dos demais integrantes. Este módulo define apenas a interface consumida pela API.
-"""
+"""Inserção de crédito e contrato de devolução de troco."""
 
 from __future__ import annotations
 
 from decimal import Decimal
 from typing import Any
 
+from app.core.exceptions import OperacaoInvalidaError
+from app.repositories.operador_repository import transacao
+from app.schemas.credito import VALORES_CREDITO_ACEITOS
+from app.services.maquina_service import concluir_preparo_vencido, exigir_maquina_pronta
+
 
 def adicionar_credito(valor: Decimal) -> float:
-    """Insere um valor de crédito e devolve o crédito acumulado.
-
-    Regras envolvidas:
-        RN01 – valores aceitos e limite de crédito acumulado (no máximo R$ 50,00).
-
-    Args:
-        valor: Valor a inserir (já validado quanto ao conjunto aceito pela API).
-
-    Returns:
-        Crédito acumulado após a inserção.
-
-    Raises:
-        ValueError: Se o valor acumulado exceder o limite da RN01.
-        NotImplementedError: Enquanto a regra de negócio não for implementada.
-    """
-    raise NotImplementedError("credito_service.adicionar_credito ainda não foi implementado.")
+    """Registra a inserção e devolve o saldo acumulado (RN01)."""
+    if not valor.is_finite() or valor not in VALORES_CREDITO_ACEITOS:
+        raise OperacaoInvalidaError("Valor de crédito não aceito.")
+    concluir_preparo_vencido()
+    with transacao() as repositorio:
+        exigir_maquina_pronta(repositorio.obter_maquina().estado)
+        saldo = repositorio.obter_credito() + valor
+        if saldo > 50:
+            raise OperacaoInvalidaError("O crédito acumulado não pode ultrapassar R$ 50,00.")
+        repositorio.atualizar_credito(saldo)
+        repositorio.registrar_movimento_credito("INSERCAO", valor)
+        return float(saldo)
 
 
 def devolver_troco() -> dict[str, Any]:

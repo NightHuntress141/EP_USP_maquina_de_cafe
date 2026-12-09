@@ -1,40 +1,70 @@
-"""Contrato do serviço de pedidos.
-
-A implementação real das regras de negócio (RN02 a RN05) é de responsabilidade
-dos demais integrantes. Este módulo define apenas a interface consumida pela API.
-"""
+"""Criação de pedidos e contratos de consulta e cancelamento."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
+from app.core.exceptions import (
+    BebidaNaoEncontradaError,
+    CreditoInsuficienteError,
+    EstoqueInsuficienteError,
+    OperacaoInvalidaError,
+)
+from app.core.modelos import EstadoMaquina
+from app.repositories.operador_repository import transacao
+from app.schemas.pedido import StatusPedido
+from app.services.maquina_service import concluir_preparo_vencido, exigir_maquina_pronta
 
-def criar_pedido(produto_id: int, acucar: int) -> dict[str, Any]:
-    """Cria um novo pedido de bebida.
 
-    Regras envolvidas:
-        RN02 – aceita apenas com a máquina PRONTA, crédito suficiente e estoque
-        suficiente de ingredientes, açúcar e copo.
-        RN03 – debita o preço do crédito e desconta os ingredientes do estoque.
-        RN04 – o pedido nasce EM_PREPARO e a máquina passa a PREPARANDO.
+def criar_pedido(produto_id: int | str, acucar: int) -> dict[str, Any]:
+    """Valida o pedido e persiste preparo, cobrança e consumo juntos (RN02–RN04)."""
+    if type(acucar) is not int or not 0 <= acucar <= 3:
+        raise OperacaoInvalidaError("Açúcar deve estar entre 0 e 3.")
+    concluir_preparo_vencido()
+    with transacao() as repositorio:
+        exigir_maquina_pronta(repositorio.obter_maquina().estado)
+        produto = repositorio.obter_produto(produto_id)
+        if produto is None:
+            raise BebidaNaoEncontradaError("Bebida não encontrada no cardápio.")
 
-    Args:
-        produto_id: Identificador da bebida desejada.
-        acucar: Porções de açúcar (0 a 3), já validadas pela API.
+        preco = Decimal(str(produto["preco"]))
+        saldo = repositorio.obter_credito() - preco
+        if saldo < 0:
+            raise CreditoInsuficienteError("Crédito não cobre o preço da bebida.")
+        if not produto["disponivel"]:
+            raise EstoqueInsuficienteError("Estoque insuficiente para a receita da bebida.")
 
-    Returns:
-        Dicionário no formato aceito por
-        :class:`app.schemas.pedido.PedidoResponse`.
+        receita = repositorio.obter_receita(produto["id"])
+        consumos = {ingrediente: (atual, quantidade) for ingrediente, atual, quantidade in receita}
+        if acucar:
+            reservatorio = repositorio.obter_ingrediente("ACUCAR")
+            if reservatorio is None:
+                raise EstoqueInsuficienteError("Reservatório de açúcar indisponível.")
+            _, quantidade_base = consumos.get(reservatorio.id, (0, 0))
+            quantidade = quantidade_base + acucar * 5
+            if reservatorio.quantidade_atual < quantidade:
+                raise EstoqueInsuficienteError("Estoque insuficiente de açúcar.")
+            consumos[reservatorio.id] = (reservatorio.quantidade_atual, quantidade)
 
-    Raises:
-        BebidaNaoEncontradaError: Se a bebida não existir no cardápio.
-        CreditoInsuficienteError: Se o crédito não cobrir o preço.
-        EstoqueInsuficienteError: Se faltar ingrediente, açúcar ou copo.
-        MaquinaOcupadaError: Se houver outra bebida em preparo.
-        MaquinaIndisponivelError: Se a máquina estiver em manutenção/limpeza.
-        NotImplementedError: Enquanto a regra de negócio não for implementada.
-    """
-    raise NotImplementedError("pedido_service.criar_pedido ainda não foi implementado.")
+        agora = datetime.now(UTC)
+        termino = agora + timedelta(seconds=produto["tempo_preparo"])
+        pedido_id = repositorio.registrar_pedido(produto["id"], acucar, preco, agora, termino)
+        for ingrediente_id, (atual, quantidade) in consumos.items():
+            repositorio.atualizar_estoque(ingrediente_id, atual - quantidade)
+        repositorio.atualizar_credito(saldo)
+        repositorio.registrar_movimento_credito("DEBITO_PEDIDO", preco, pedido_id)
+        repositorio.atualizar_estado(EstadoMaquina.PREPARANDO)
+        return {
+            "id": pedido_id,
+            "produto": produto["nome"],
+            "acucar": acucar,
+            "status": StatusPedido.EM_PREPARO,
+            "preco": produto["preco"],
+            "credito_restante": float(saldo),
+            "previsao_termino": termino,
+        }
 
 
 def consultar_pedido(pedido_id: int) -> dict[str, Any]:
