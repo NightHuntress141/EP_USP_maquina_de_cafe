@@ -15,7 +15,11 @@ from app.core.exceptions import (
 from app.core.modelos import EstadoMaquina
 from app.repositories.operador_repository import transacao
 from app.schemas.pedido import StatusPedido
+from app.core.exceptions import PedidoNaoEncontradoError
+from app.core.valores import validar_id
+from app.repositories.operador_repository import transacao_leitura
 from app.services.maquina_service import concluir_preparo_vencido, exigir_maquina_pronta
+
 
 
 def criar_pedido(produto_id: int | str, acucar: int) -> dict[str, Any]:
@@ -80,13 +84,26 @@ def consultar_pedido(pedido_id: int) -> dict[str, Any]:
     Returns:
         Dicionário no formato aceito por
         :class:`app.schemas.pedido.PedidoResponse`.
-
-    Raises:
-        PedidoNaoEncontradoError: Se o pedido não existir.
-        NotImplementedError: Enquanto a regra de negócio não for implementada.
     """
-    raise NotImplementedError("pedido_service.consultar_pedido ainda não foi implementado.")
-
+    validar_id(pedido_id)
+    concluir_preparo_vencido()
+    with transacao_leitura() as repositorio:
+        pedido = repositorio.obter_pedido(pedido_id)
+        if pedido is None:
+            raise PedidoNaoEncontradoError("Pedido não encontrado.")
+        credito = repositorio.obter_credito()
+    status = StatusPedido(pedido["status"])
+    return {
+        "id": pedido["id"],
+        "produto": pedido["produto"],
+        "acucar": pedido["acucar"],
+        "status": status,
+        "preco": float(pedido["preco_cobrado"]),
+        "credito_restante": float(credito),
+        "previsao_termino": (
+            None if status is StatusPedido.CANCELADO else pedido["previsao_termino"]
+        ),
+    }
 
 def cancelar_pedido(pedido_id: int) -> dict[str, Any]:
     """Cancela um pedido que esteja EM_PREPARO.

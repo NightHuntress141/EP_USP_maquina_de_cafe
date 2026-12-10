@@ -17,6 +17,8 @@ from app.core.modelos import (
     Maquina,
     PedidoConcluido,
     ProdutoAtualizado,
+    PedidoPersistido,
+    normalizar_utc,
 )
 
 logger = logging.getLogger(__name__)
@@ -156,6 +158,31 @@ class OperadorRepository:
         if linha is None:
             return None
         return linha["id"], _converter_data(linha["previsao_termino"])
+
+    def obter_pedido(self, pedido_id: int) -> PedidoPersistido | None:
+        """Consulta um pedido com o nome da bebida.
+
+        Args:
+            pedido_id: Identificador validado pelo serviço.
+
+        Returns:
+            Pedido em tipos de domínio, ou None quando inexistente.
+        """
+        linha = self._conexao.execute(
+            "SELECT p.id, pr.nome, p.acucar_porcoes, p.status, p.preco_cobrado, "
+            "p.previsao_termino FROM pedido p JOIN produto pr ON pr.id = p.produto_id "
+            "WHERE p.id = ?",
+            (pedido_id,), ).fetchone()
+        if linha is None:
+            return None
+        return {
+            "id": linha["id"],
+            "produto": linha["nome"],
+            "acucar": linha["acucar_porcoes"],
+            "status": linha["status"],
+            "preco_cobrado": Decimal(str(linha["preco_cobrado"])),
+            "previsao_termino": normalizar_utc(_converter_data(linha["previsao_termino"])),
+        }
 
     def registrar_conclusao(self, pedido_id: int, contador: int, estado: EstadoMaquina) -> None:
         self._conexao.execute("UPDATE pedido SET status = 'CONCLUIDO' WHERE id = ?", (pedido_id,))

@@ -36,11 +36,12 @@ def devolver_troco() -> dict[str, Any]:
         Dicionário no formato aceito por
         :class:`app.schemas.credito.TrocoResponse`, com as chaves
         ``valor_devolvido`` e ``credito``.
-
-    Raises:
-        NotImplementedError: Enquanto a regra de negócio não for implementada.
     """
-    raise NotImplementedError("credito_service.devolver_troco ainda não foi implementado.")
-
+    with transacao() as repositorio:
+        credito = repositorio.obter_credito()
+        if credito > 0:
+            repositorio.atualizar_credito(Decimal("0"))
+            repositorio.registrar_movimento_credito("TROCO", credito)
+    return {"valor_devolvido": float(credito), "credito": 0.0}
 
 __all__ = ["adicionar_credito", "devolver_troco"]

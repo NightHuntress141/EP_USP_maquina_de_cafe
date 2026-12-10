@@ -126,6 +126,16 @@ class ResultadoRelatorio(TypedDict):
     faturamento_total: float
     por_bebida: list[VendaPorBebida]
 
+class PedidoPersistido(TypedDict):
+    """Pedido lido do banco, convertido para tipos de domínio."""
+
+    id: int
+    produto: str
+    acucar: int
+    status: str
+    preco_cobrado: Decimal
+    previsao_termino: datetime
+
 
 def normalizar_utc(valor: datetime) -> datetime:
     """Interpreta datas sem fuso como UTC e converte as demais para UTC.
