@@ -28,10 +28,16 @@ class PedidoRequest(BaseModel):
     """
 
     produto_id: int = Field(
-        ..., ge=1, le=ID_MAXIMO, description="Identificador da bebida.", examples=[4]
+        ...,
+        strict=True,
+        ge=1,
+        le=ID_MAXIMO,
+        description="Identificador da bebida.",
+        examples=[4],
     )
     acucar: int = Field(
         0,
+        strict=True,
         ge=0,
         le=3,
         description="Porções de açúcar de 5 g (0 a 3, sem custo adicional).",

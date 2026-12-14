@@ -1,6 +1,5 @@
-"""Camada de serviços e regras de negócio.
+"""Camada de serviços e regras de negócio (RN01–RN12).
 
-Preço, manutenção, limpeza, estoque, relatório e login do operador estão
-implementados com persistência SQLite. Crédito, pedidos, listagem de produtos e
-status do cliente permanecem como contratos para as próximas entregas.
+Concentra todas as regras da máquina de café para os fluxos do cliente e do
+operador, coordenando transações e transições de estado via :mod:`maquina_state`.
 """

@@ -31,8 +31,8 @@ def inicializar(caminho: Path) -> None:
     conexao: sqlite3.Connection | None = None
     try:
         conexao = sqlite3.connect(caminho)
-        schema = (RAIZ / "database/schema.sql").read_text()
-        seed = (RAIZ / "database/seed.sql").read_text()
+        schema = (RAIZ / "database/schema.sql").read_text(encoding="utf-8")
+        seed = (RAIZ / "database/seed.sql").read_text(encoding="utf-8")
         conexao.execute("PRAGMA foreign_keys = ON")
         conexao.executescript("BEGIN IMMEDIATE;\n" + schema + "\n" + seed + "\nCOMMIT;")
     except Exception:

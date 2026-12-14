@@ -8,12 +8,12 @@ from app.core.config import credenciais_operador, token_operador
 from app.core.exceptions import (
     ConfiguracaoIndisponivelError,
     CredenciaisInvalidasError,
-    EstadoInvalidoError,
     OperacaoInvalidaError,
 )
-from app.core.modelos import EstadoMaquina, ResultadoLimpeza, ResultadoManutencao
+from app.core.modelos import ResultadoLimpeza, ResultadoManutencao
 from app.repositories.operador_repository import transacao
 from app.services.maquina_service import concluir_preparo_vencido
+from app.services.maquina_state import obter_estado_maquina
 
 
 def autenticar(usuario: str, senha: str) -> str:
@@ -67,23 +67,13 @@ def alterar_manutencao(acao: str) -> ResultadoManutencao:
     if acao == "ENTRAR":
         concluir_preparo_vencido()
     with transacao() as repositorio:
-        maquina = repositorio.obter_maquina()
+        maquina = repositorio.maquina.obter_maquina()
+        state = obter_estado_maquina(maquina.estado)
         if acao == "ENTRAR":
-            if maquina.estado not in (
-                EstadoMaquina.PRONTA,
-                EstadoMaquina.AGUARDANDO_LIMPEZA,
-            ):
-                raise EstadoInvalidoError("A máquina não pode entrar em manutenção agora.")
-            estado = EstadoMaquina.MANUTENCAO
+            estado = state.ao_entrar_manutencao()
         else:
-            if maquina.estado != EstadoMaquina.MANUTENCAO:
-                raise EstadoInvalidoError("A máquina não está em manutenção.")
-            estado = (
-                EstadoMaquina.AGUARDANDO_LIMPEZA
-                if maquina.preparos_desde_limpeza >= 30
-                else EstadoMaquina.PRONTA
-            )
-        repositorio.atualizar_estado(estado)
+            estado = state.ao_sair_manutencao(maquina.preparos_desde_limpeza)
+        repositorio.maquina.atualizar_estado(estado)
         return {"estado": estado}
 
 
@@ -100,10 +90,9 @@ def registrar_limpeza() -> ResultadoLimpeza:
         EstadoInvalidoError: Se a máquina não estiver em manutenção.
     """
     with transacao() as repositorio:
-        maquina = repositorio.obter_maquina()
-        if maquina.estado != EstadoMaquina.MANUTENCAO:
-            raise EstadoInvalidoError("A limpeza exige a máquina em manutenção.")
-        repositorio.registrar_limpeza()
+        maquina = repositorio.maquina.obter_maquina()
+        obter_estado_maquina(maquina.estado).exigir_manutencao_para_limpeza()
+        repositorio.maquina.registrar_limpeza()
         return {"estado": maquina.estado, "preparos_desde_limpeza": 0}
 
 

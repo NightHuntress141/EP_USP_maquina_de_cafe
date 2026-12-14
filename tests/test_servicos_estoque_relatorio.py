@@ -449,6 +449,85 @@ def test_relatorio_http_com_banco_real(banco, client):
     assert resposta.json()["faturamento_total"] == 4.00
 
 
+def test_relatorio_http_mistura_fuso_valido_e_invalido(banco, client):
+    _inserir_pedido(banco, 1, 1, 4.00, "CONCLUIDO", "2026-03-01T01:30:00")
+    headers = {"Authorization": "Bearer test-token"}
+
+    valido = client.get(
+        "/operador/relatorio",
+        headers=headers,
+        params={"inicio": "2026-03-01T00:00:00", "fim": "2026-03-01T00:00:00-03:00"},
+    )
+    assert valido.status_code == 200
+    assert valido.json()["total_pedidos"] == 1
+    assert valido.json()["faturamento_total"] == 4.00
+
+    invalido = client.get(
+        "/operador/relatorio",
+        headers=headers,
+        params={"inicio": "2026-03-01T04:00:00", "fim": "2026-03-01T00:00:00-03:00"},
+    )
+    assert invalido.status_code == 400
+    assert invalido.json()["erro"] == "DADOS_INVALIDOS"
+
+
+@pytest.mark.parametrize(
+    ("inicio", "fim"),
+    [
+        ("0001-01-01T00:00:00+03:00", "2026-03-31T23:59:59Z"),
+        ("2026-03-01T00:00:00Z", "9999-12-31T23:59:59-03:00"),
+    ],
+)
+def test_relatorio_overflow_datetime_retorna_400(banco, client, inicio, fim):
+    resposta = client.get(
+        "/operador/relatorio",
+        headers={"Authorization": "Bearer test-token"},
+        params={"inicio": inicio, "fim": fim},
+    )
+    assert resposta.status_code == 400
+    assert resposta.json()["erro"] == "DADOS_INVALIDOS"
+
+    with pytest.raises(OperacaoInvalidaError):
+        relatorio_service.gerar_relatorio(
+            datetime.fromisoformat(inicio),
+            datetime.fromisoformat(fim),
+        )
+
+
+def test_relatorio_ignora_preco_invalido_fora_do_periodo_e_falha_se_dentro(banco, client):
+    _inserir_pedido(banco, 1, 1, "invalido", "CONCLUIDO", "2026-02-15T10:00:00")
+    _inserir_pedido(banco, 2, 1, 4.50, "CONCLUIDO", "2026-03-10T10:00:00")
+    headers = {"Authorization": "Bearer test-token"}
+
+    ok = client.get(
+        "/operador/relatorio",
+        headers=headers,
+        params={"inicio": "2026-03-01T00:00:00", "fim": "2026-03-31T23:59:59"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["total_pedidos"] == 1
+    assert ok.json()["faturamento_total"] == 4.50
+
+    dentro = client.get(
+        "/operador/relatorio",
+        headers=headers,
+        params={"inicio": "2026-02-01T00:00:00", "fim": "2026-03-31T23:59:59"},
+    )
+    assert dentro.status_code == 500
+    assert dentro.json()["erro"] == "ERRO_INTERNO"
+
+
+def test_relatorio_data_invalida_no_banco_gera_erro_persistencia(banco, client):
+    _inserir_pedido(banco, 1, 1, 4.00, "CONCLUIDO", "data-corrompida")
+    resposta = client.get(
+        "/operador/relatorio",
+        headers={"Authorization": "Bearer test-token"},
+        params={"inicio": "2026-03-01T00:00:00", "fim": "2026-03-31T23:59:59"},
+    )
+    assert resposta.status_code == 500
+    assert resposta.json()["erro"] == "ERRO_INTERNO"
+
+
 # --------------------------------------------------------------------------- #
 # RN11 – login
 # --------------------------------------------------------------------------- #

@@ -26,17 +26,15 @@
   <li><a href="#api-rest-de-uma-maquina-de-cafe">API REST de uma Máquina de Café</a>
   <ul>
     <li><a href="#arquitetura-em-camadas">Arquitetura em camadas</a></li>
-    <li><a href="#endpoints-do-cliente-implementados">Endpoints do cliente (implementados)</a></li>
-    <li><a href="#endpoints-do-operador-implementados">Endpoints do operador (implementados)</a></li>
+    <li><a href="#endpoints-do-cliente">Endpoints do cliente</a></li>
+    <li><a href="#endpoints-do-operador">Endpoints do operador</a></li>
     <li><a href="#tratamento-padronizado-de-erros">Tratamento padronizado de erros</a></li>
     <li><a href="#como-rodar">Como rodar</a></li>
-    <li><a href="#como-testar">Como testar</a></li>
+    <li><a href="#como-testar-e-verificar-qualidade">Como testar e verificar qualidade</a></li>
     <li><a href="#cicd-github-actions">CI/CD (GitHub Actions)</a></li>
     <li><a href="#documentacao-swagger-pdoc">Documentação (Swagger + pdoc)</a></li>
     <li><a href="#autenticacao-do-operador-rn11">Autenticação do operador (RN11)</a></li>
-    <li><a href="#decisoes-tecnicas">Decisões técnicas</a></li>
-    <li><a href="#observacao-para-o-grupo">Observação para o grupo</a></li>
-    <li><a href="#persistencia-e-configuracao">Persistência e configuração</a></li>
+    <li><a href="#decisoes-tecnicas-e-persistencia">Decisões técnicas e persistência</a></li>
   </ul></li>
 </ul>
 
@@ -75,27 +73,29 @@ app    </h1>
 
 <p><a href="https://github.com/NightHuntress141/EP_USP_maquina_de_cafe/actions/workflows/ci.yml"><img src="https://github.com/NightHuntress141/EP_USP_maquina_de_cafe/actions/workflows/ci.yml/badge.svg" alt="CI" /></a></p>
 
-<p>Back-end de uma máquina de café automática desenvolvido em <strong>Python + FastAPI</strong>.
+<p>Back-end de uma máquina de café automática desenvolvido em <strong>Python + FastAPI</strong>,
+para a disciplina <strong>ESI — Engenharia de Sistemas de Informação (EACH-USP)</strong>.
 A máquina física é apenas um cliente: toda a inteligência (cardápio, estoque,
-pagamento, preparo e manutenção) reside nesta API.</p>
+pagamento, preparo, cancelamento, limpeza e manutenção) reside nesta API.</p>
 
 <blockquote>
-  <p><strong>Escopo atual:</strong> controllers de cliente e operador, com serviços reais de
-  alteração de preço, manutenção, limpeza, estoque, relatório e login do
-  operador usando SQLite. Os serviços de cliente (crédito, pedidos, listagem de
-  produtos e status) continuam como contratos (<code>NotImplementedError</code>). A
-  aplicação não deve ser apresentada como um backend completo.</p>
+  <p><strong>Escopo entregue:</strong> todas as regras de negócio (<strong>RN01–RN12</strong>) e todas as
+  rotas do cliente e do operador estão implementadas com persistência em SQLite,
+  padrão <strong>State</strong> para transições operacionais, padrão <strong>Repository</strong> com
+  unidade de trabalho transacional e <strong>235 testes automatizados (94% de cobertura)</strong>.</p>
 </blockquote>
 
 <h2 id="arquitetura-em-camadas">Arquitetura em camadas</h2>
 
-<pre><code>app/
-├── main.py            # FastAPI, CORS e handlers globais de erro
+<div class="pdoc-code codehilite">
+<pre><span></span><code>app/
+├── main.py                         # FastAPI, CORS, lifespan e handlers globais de erro
 ├── api/
-│   ├── deps.py        # Dependência de autenticação do operador (RN11)
-│   ├── client.py      # Endpoints do fluxo do cliente
-│   └── operator.py    # Endpoints do fluxo do operador
-├── schemas/           # DTOs Pydantic de entrada e saída
+│   ├── deps.py                     # Dependência de autenticação Bearer do operador (RN11)
+│   ├── responses.py                # Documentação padronizada de erros no OpenAPI
+│   ├── client.py                   # Controller do fluxo do cliente (público)
+│   └── operator.py                 # Controller do fluxo do operador (autenticado)
+├── schemas/                        # DTOs Pydantic de entrada e saída
 │   ├── credito.py
 │   ├── erro.py
 │   ├── estoque.py
@@ -104,31 +104,53 @@ pagamento, preparo e manutenção) reside nesta API.</p>
 │   ├── produto.py
 │   ├── relatorio.py
 │   └── status.py
-├── repositories/      # SQLite, unidade de trabalho e migração
-├── services/          # Regras implementadas e contratos pendentes
-│   ├── credito_service.py
-│   ├── estoque_service.py
-│   ├── operador_service.py
-│   ├── pedido_service.py
-│   ├── produto_service.py
-│   ├── relatorio_service.py
-│   └── status_service.py
+├── services/                       # Camada de domínio e regras de negócio (RN01–RN12)
+│   ├── maquina_state.py            # Padrão State (Pronta, Preparando, AguardandoLimpeza, Manutencao)
+│   ├── maquina_service.py          # Reconciliação de preparos vencidos e proteção de estado
+│   ├── credito_service.py          # Inserção de crédito e devolução de troco (RN01, RN06)
+│   ├── pedido_service.py           # Criação, consulta e cancelamento de pedidos (RN02–RN05)
+│   ├── produto_service.py          # Cardápio e alteração de preço (RN10)
+│   ├── status_service.py           # Consulta de estado e crédito atual
+│   ├── operador_service.py         # Login, manutenção e limpeza (RN07, RN08, RN11)
+│   ├── estoque_service.py          # Consulta e reabastecimento de reservatórios (RN09)
+│   └── relatorio_service.py        # Consolidação de vendas por período (RN12)
+├── repositories/                   # Padrão Repository e unidade de trabalho SQLite
+│   ├── database.py                 # Inicialização (init) e migração explícita (migrate)
+│   ├── conversores.py              # Conversão segura de datas UTC e Decimal
+│   ├── maquina_repository.py       # MaquinaRepository (estado, crédito, movimentos, limpeza)
+│   ├── produto_repository.py       # ProdutoRepository (cardápio, receitas, preços)
+│   ├── estoque_repository.py       # EstoqueRepository (reservatórios e reabastecimentos)
+│   ├── pedido_repository.py        # PedidoRepository (pedidos, preparos e vendas)
+│   └── operador_repository.py      # Unidade de trabalho (transacao/transacao_leitura) e fachada
 └── core/
-    └── exceptions.py  # Exceções de negócio customizadas
+    ├── config.py                   # Variáveis de ambiente obrigatórias e CORS
+    ├── exceptions.py               # Exceções de domínio mapeadas para HTTP
+    ├── modelos.py                  # Enums, dataclasses, TypedDicts e normalização UTC
+    └── valores.py                  # Validação de IDs e conversão exata em centavos
 tests/
 ├── conftest.py
-├── test_api_client.py
-├── test_api_operator.py
-├── test_regressoes.py
-├── test_services_operador.py
-└── test_servicos_estoque_relatorio.py
+├── test_api_client.py              # Testes isolados do controller do cliente
+├── test_api_operator.py            # Testes isolados do controller do operador
+├── test_fluxo_cliente.py           # Integração completa HTTP + SQLite (RN01–RN12 e concorrência)
+├── test_services_operador.py       # Integração dos serviços de operador com SQLite
+├── test_servicos_estoque_relatorio.py # Estoque, relatório (timezones/overflow/erros) e login
+├── test_state_e_validacoes.py      # Padrão State e validações estritas de entrada
+└── test_regressoes.py              # Regressões de segurança, migração, locks e precisão
 </code></pre>
+</div>
 
 <p>A camada de <strong>API</strong> apenas valida entradas (Pydantic), delega aos <strong>serviços</strong> e
 traduz as exceções de negócio em códigos HTTP. Nenhuma regra de negócio fica nos
-controllers.</p>
+controllers e nenhum SQL fica nos serviços.</p>
 
-<h2 id="endpoints-do-cliente-implementados">Endpoints do cliente (implementados)</h2>
+<p>Para detalhes arquiteturais, decisões de padrões de projeto e métricas de qualidade, consulte:</p>
+
+<ul>
+<li><a href="DOCUMENTO_DE_PROJETO.md">Documento de Projeto e Diagrama</a></li>
+<li><a href="RELATORIO_QUALIDADE.md">Relatório de Qualidade</a></li>
+</ul>
+
+<h2 id="endpoints-do-cliente">Endpoints do cliente</h2>
 
 <table>
 <thead>
@@ -154,38 +176,55 @@ controllers.</p>
 </tr>
 <tr>
   <td>POST</td>
+  <td><code>/credito/</code></td>
+  <td>Insere crédito e confirma o valor inserido (RN01)</td>
+  <td>200</td>
+</tr>
+<tr>
+  <td>POST</td>
   <td><code>/credito</code></td>
-  <td>Insere crédito (RN01)</td>
+  <td>Insere crédito e retorna o saldo acumulado (RN01)</td>
   <td>200</td>
 </tr>
 <tr>
   <td>POST</td>
   <td><code>/troco</code></td>
-  <td>Devolve todo o crédito restante (RN06)</td>
+  <td>Devolve todo o crédito restante e zera o saldo (RN06)</td>
   <td>200</td>
 </tr>
 <tr>
   <td>POST</td>
   <td><code>/pedidos</code></td>
-  <td>Cria um pedido (RN02–RN04)</td>
+  <td>Cria um pedido por <code>produto_id</code> ou <code>produto</code> (RN02–RN04)</td>
   <td>201</td>
 </tr>
 <tr>
   <td>GET</td>
   <td><code>/pedidos/{pedido_id}</code></td>
-  <td>Consulta o status de um pedido</td>
+  <td>Consulta o pedido e seu status calculado sem timer (RN04)</td>
   <td>200</td>
 </tr>
 <tr>
   <td>POST</td>
   <td><code>/pedidos/{pedido_id}/cancelar</code></td>
-  <td>Cancela um pedido em preparo (RN05)</td>
+  <td>Cancela pedido <code>EM_PREPARO</code>, estorna valor e retém insumos (RN05)</td>
   <td>200</td>
 </tr>
 </tbody>
 </table>
 
-<h2 id="endpoints-do-operador-implementados">Endpoints do operador (implementados)</h2>
+<p>Para pedir um cappuccino, consulte <code>GET /produtos</code>, envie <code>{"valor": 10.00}</code>
+para <code>POST /credito</code> (ou <code>POST /credito/</code>) e envie <code>{"produto_id": 4, "acucar": 2}</code>
+(detalhes completos do pedido) ou <code>{"produto": "Cappuccino", "acucar": 2}</code>
+(retorno resumido <code>{"id": 1}</code>) para <code>POST /pedidos</code>.</p>
+
+<p>A disponibilidade do cardápio considera os insumos da receita, inclusive o copo.
+A quantidade de açúcar escolhida é verificada ao criar o pedido. O preparo
+vencido é reconciliado automaticamente em consultas (<code>GET /status</code>, <code>GET /pedidos/{id}</code>)
+e antes de crédito, pedido, cancelamento ou entrada em manutenção. Ao concluir
+o 30º preparo, a máquina entra em <code>AGUARDANDO_LIMPEZA</code> (RN07).</p>
+
+<h2 id="endpoints-do-operador">Endpoints do operador</h2>
 
 <p>Exceto o login, todas as rotas exigem <code>Authorization: Bearer &lt;token&gt;</code>.</p>
 
@@ -211,14 +250,14 @@ controllers.</p>
   <td>GET</td>
   <td><code>/operador/estoque</code></td>
   <td>Bearer</td>
-  <td>Consulta níveis e capacidades dos reservatórios (RN09)</td>
+  <td>Consulta níveis, capacidades e alertas de nível baixo (RN09)</td>
   <td>200</td>
 </tr>
 <tr>
   <td>POST</td>
   <td><code>/operador/estoque/reabastecer</code></td>
   <td>Bearer</td>
-  <td>Reabastece um reservatório (RN09)</td>
+  <td>Reabastece um reservatório em manutenção (RN09)</td>
   <td>200</td>
 </tr>
 <tr>
@@ -246,14 +285,15 @@ controllers.</p>
   <td>GET</td>
   <td><code>/operador/relatorio</code></td>
   <td>Bearer</td>
-  <td>Relatório de vendas por período (RN12)</td>
+  <td>Relatório de vendas por período em UTC (RN12)</td>
   <td>200</td>
 </tr>
 </tbody>
 </table>
 
 <p>O relatório recebe <code>inicio</code> e <code>fim</code> como <em>query parameters</em> no formato ISO 8601;
-períodos com <code>inicio &gt; fim</code> são recusados com HTTP 400.</p>
+datas sem fuso são tratadas como UTC, intervalos mistos válidos são normalizados
+e períodos inválidos (<code>inicio &gt; fim</code> ou overflow de fuso) retornam HTTP 400.</p>
 
 <h2 id="tratamento-padronizado-de-erros">Tratamento padronizado de erros</h2>
 
@@ -269,7 +309,7 @@ períodos com <code>inicio &gt; fim</code> são recusados com HTTP 400.</p>
 </thead>
 <tbody>
 <tr>
-  <td>Dados inválidos (valor de crédito, açúcar fora de 0–3)</td>
+  <td>Dados inválidos (valor de crédito, açúcar fora de 0–3, ID ou período inválido)</td>
   <td>400</td>
   <td><code>DADOS_INVALIDOS</code></td>
 </tr>
@@ -336,17 +376,17 @@ períodos com <code>inicio &gt; fim</code> são recusados com HTTP 400.</p>
 <h2 id="como-rodar">Como rodar</h2>
 
 <div class="pdoc-code codehilite">
-<pre><span></span><code><span class="c1"># 1. Criar e ativar o ambiente virtual</span>
+<pre><span></span><code><span class="c1"># 1. Criar e ativar o ambiente virtual (Python 3.12)</span>
 python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv
-<span class="nb">source</span><span class="w"> </span>.venv/bin/activate
+<span class="nb">source</span><span class="w"> </span>.venv/bin/activate<span class="w">   </span><span class="c1"># No Windows: .venv\Scripts\Activate.ps1</span>
 
 <span class="c1"># 2. Instalar as dependências</span>
 pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
 
 <span class="c1"># 3. Configurar autenticação e inicializar um banco novo</span>
-<span class="nb">export</span><span class="w"> </span><span class="nv">OPERATOR_USER</span><span class="o">=</span><span class="s2">&quot;operador&quot;</span>
-<span class="nb">export</span><span class="w"> </span><span class="nv">OPERATOR_PASSWORD</span><span class="o">=</span><span class="s2">&quot;</span><span class="k">$(</span>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">&#39;import secrets; print(secrets.token_urlsafe(24))&#39;</span><span class="k">)</span><span class="s2">&quot;</span>
-<span class="nb">export</span><span class="w"> </span><span class="nv">OPERATOR_TOKEN</span><span class="o">=</span><span class="s2">&quot;</span><span class="k">$(</span>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">&#39;import secrets; print(secrets.token_urlsafe(32))&#39;</span><span class="k">)</span><span class="s2">&quot;</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">OPERATOR_USER</span><span class="o">=</span><span class="s2">"operador"</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">OPERATOR_PASSWORD</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import secrets; print(secrets.token_urlsafe(24))'</span><span class="k">)</span><span class="s2">"</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">OPERATOR_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>python<span class="w"> </span>-c<span class="w"> </span><span class="s1">'import secrets; print(secrets.token_urlsafe(32))'</span><span class="k">)</span><span class="s2">"</span>
 python<span class="w"> </span>-m<span class="w"> </span><a href="app/repositories/database.html">app.repositories.database</a><span class="w"> </span>init
 
 <span class="c1"># 4. Subir a API</span>
@@ -359,206 +399,79 @@ uvicorn<span class="w"> </span><a href="app/main.html">app.main</a>:app<span cla
 <li>OpenAPI JSON: <a href="http://127.0.0.1:8000/openapi.json">http://127.0.0.1:8000/openapi.json</a></li>
 </ul>
 
-<h2 id="como-testar">Como testar</h2>
+<h2 id="como-testar-e-verificar-qualidade">Como testar e verificar qualidade</h2>
 
 <div class="pdoc-code codehilite">
 <pre><span></span><code><span class="nb">source</span><span class="w"> </span>.venv/bin/activate
 pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements-dev.txt
-pytest<span class="w"> </span>-q
-</code></pre>
-</div>
-
-<p>Os testes de controller usam o <code>TestClient</code> do FastAPI e mockam os serviços com
-<code>unittest.mock.patch</code>, cobrindo o caminho feliz e cada mapeamento de erro.</p>
-
-<h2 id="cicd-github-actions">CI/CD (GitHub Actions)</h2>
-
-<p>O workflow <a href=".github/workflows/ci.yml"><code>.github/workflows/ci.yml</code></a> roda a suíte de
-testes a cada <strong>push na <code>main</code></strong> e a cada <strong>pull request</strong> direcionado à <code>main</code>.
-Os passos executados são exatamente os mesmos do fluxo local:</p>
-
-<div class="pdoc-code codehilite">
-<pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements-dev.txt
 ruff<span class="w"> </span>check<span class="w"> </span>app<span class="w"> </span>tests
-pytest<span class="w"> </span>-q
-</code></pre>
-</div>
-
-<p>Se algum teste falhar, o check <code>testes</code> fica vermelho e o merge fica sinalizado
-como não apto. Para <strong>bloquear</strong> o merge de fato, ative a proteção de branch:</p>
-
-<ol>
-<li>GitHub → <strong>Settings</strong> → <strong>Branches</strong> → <strong>Add branch protection rule</strong>.</li>
-<li>Em <em>Branch name pattern</em>, informe <code>main</code>.</li>
-<li>Marque <strong>Require status checks to pass before merging</strong> e selecione o check
-<code>testes</code>.</li>
-</ol>
-
-<blockquote>
-  <p>A proteção de branch é uma configuração do GitHub (não versionada em arquivo),
-  por isso precisa ser feita uma vez pela pessoa administradora do repositório.</p>
-</blockquote>
-
-<h2 id="documentacao-swagger-pdoc">Documentação (Swagger + pdoc)</h2>
-
-<ul>
-<li><strong>Swagger/OpenAPI</strong>: gerado automaticamente pelo FastAPI em <code>/docs</code>.</li>
-<li><strong>pdoc</strong>: as docstrings de classes e métodos são publicadas como um site HTML
-navegável (sidebar, busca e tema claro/escuro) em
-<a href="docs/index.html"><code>docs/index.html</code></a>.</li>
-</ul>
-
-<h3 id="regenerar-a-documentacao-pdoc">Regenerar a documentação (pdoc)</h3>
-
-<p>A ferramenta está declarada em <code>requirements-dev.txt</code>:</p>
-
-<div class="pdoc-code codehilite">
-<pre><span></span><code><span class="nb">source</span><span class="w"> </span>.venv/bin/activate
-pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements-dev.txt
-
-rm<span class="w"> </span>-rf<span class="w"> </span>docs
-pdoc<span class="w"> </span>-o<span class="w"> </span>docs<span class="w"> </span>--docformat<span class="w"> </span>google<span class="w"> </span>app
-cp<span class="w"> </span>docs/app.html<span class="w"> </span>docs/index.html<span class="w">   </span><span class="c1"># index.html como página inicial</span>
-</code></pre>
-</div>
-
-<p>O pdoc percorre a árvore do pacote <code><a href="">app</a></code> automaticamente, gerando a sidebar de
-navegação e uma página por módulo. A página inicial inclui o conteúdo deste
-README (via <code>.. include::</code> na docstring do pacote <code><a href="">app</a></code>).</p>
-
-<p>Depois, abra <a href="docs/index.html"><code>docs/index.html</code></a> no navegador.</p>
-
-<h2 id="autenticacao-do-operador-rn11">Autenticação do operador (RN11)</h2>
-
-<p>O contrato do <code>POST /operador/login</code> é <strong>público</strong>: recebe <code>usuario</code> e <code>senha</code>, deverá comparar com as
-variáveis de ambiente <code>OPERATOR_USER</code> e <code>OPERATOR_PASSWORD</code> e devolve o token de
-<code>OPERATOR_TOKEN</code> no corpo <code>{"token": "...", "tipo": "bearer"}</code>.</p>
-
-<p>Todos os demais endpoints de <code>/operador</code> são <strong>protegidos</strong> e exigem o cabeçalho:</p>
-
-<div class="pdoc-code codehilite">
-<pre><span></span><code><span class="err">Authorization: Bearer &lt;token&gt;</span>
-</code></pre>
-</div>
-
-<table>
-<thead>
-<tr>
-  <th>Variável</th>
-  <th>Configuração</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-  <td><code>OPERATOR_USER</code></td>
-  <td>usuário do operador, obrigatório e sem padrão público</td>
-</tr>
-<tr>
-  <td><code>OPERATOR_PASSWORD</code></td>
-  <td>senha do operador, obrigatória e sem padrão público</td>
-</tr>
-<tr>
-  <td><code>OPERATOR_TOKEN</code></td>
-  <td>segredo Bearer obrigatório, sem padrão público</td>
-</tr>
-</tbody>
-</table>
-
-<p>A validação do token é feita pela dependência <code>get_current_operator</code> em
-<code>app/api/deps.py</code>. No Swagger (<code>/docs</code>), use o botão <strong>Authorize</strong> e informe o
-token para chamar as rotas protegidas. Credenciais inválidas ou token ausente
-retornam HTTP 401 com <code>erro = "NAO_AUTORIZADO"</code>. A API recusa iniciar sem as três
-variáveis de autenticação ou com banco não inicializado/migrado. O login compara
-usuário e senha com <code>secrets.compare_digest</code> e devolve exatamente o
-<code>OPERATOR_TOKEN</code> aceito pelo Bearer.</p>
-
-<h2 id="decisoes-tecnicas">Decisões técnicas</h2>
-
-<ul>
-<li><strong>FastAPI</strong>: tipagem, validação automática e documentação OpenAPI nativa.</li>
-<li><strong>Snake_case</strong> nos campos JSON (<code>produto_id</code>, <code>credito_restante</code>), alinhado ao
-padrão do Python/Pydantic.</li>
-<li><strong>Erros padronizados em <code>{"erro", "mensagem"}</code></strong> via handlers globais, mantendo
-os controllers finos e sem <code>try/except</code> repetidos.</li>
-<li><strong>Validação de entrada no Pydantic</strong> (valores de crédito da RN01, açúcar de 0 a
-3) e HTTP 400 para dados inválidos (em vez do 422 padrão do FastAPI).</li>
-<li><strong>Serviços pendentes como contratos</strong> (<code>NotImplementedError</code>); os três serviços
-implementados têm testes de integração com persistência real.</li>
-</ul>
-
-<h2 id="observacao-para-o-grupo">Observação para o grupo</h2>
-
-<p>No cardápio extraído do PDF há divergência entre a tabela e os exemplos de
-requisição/resposta (Cappuccino aparece como R$ 6,00 na tabela, mas R$ 6,50 nos
-exemplos; Chocolate quente, R$ 6,50 na tabela e R$ 7,00 nos exemplos). Como os
-preços são dados de domínio (camada de serviço), isso <strong>não afeta a API</strong>, mas
-deve ser alinhado antes de popular o cardápio.</p>
-
-<h2 id="persistencia-e-configuracao">Persistência e configuração</h2>
-
-<p>Consulte <a href="database/README.md">database/README.md</a> para inicialização e migração.
-Preço é validado em reais com Decimal e armazenado em centavos inteiros; o JSON
-continua usando reais. Não são aceitos frações de centavo, valores não finitos
-ou preços acima de R$ 99.999.999,99. Crédito só aceita as denominações exatas.</p>
-
-<p>Os serviços coordenam regras; somente os repositórios executam SQL. Uma unidade
-de trabalho mantém leitura, decisão e gravações na mesma transação. Erros de
-persistência são registrados no servidor e devolvidos sem SQL/caminhos internos.</p>
-
-<ul>
-<li><code>DATABASE_PATH</code>: caminho do banco (padrão: <code>maquina.db</code> na raiz do projeto).</li>
-<li><code>DATABASE_TIMEOUT_SECONDS</code>: espera por lock, entre 0 e 30 (padrão: 5).</li>
-<li><code>CORS_ORIGINS</code>: origens HTTP(S) explícitas separadas por vírgula, sem caminhos.
-Por padrão nenhuma origem externa é permitida; cookies não são habilitados.</li>
-<li><code>OPERATOR_TOKEN</code>: segredo obrigatório, sem fallback. Gere um valor aleatório e
-evite compartilhá-lo em código, logs ou URLs. Fora do desenvolvimento local,
-exponha a API somente por HTTPS.</li>
-</ul>
-
-<p>A limpeza exige MANUTENCAO e mantém esse estado. SAIR devolve PRONTA se o contador
-for menor que 30; caso contrário, devolve AGUARDANDO_LIMPEZA. O alerta de estoque
-usa <code>quantidade_atual &lt;= nivel_alerta</code>. O reabastecimento preserva as unidades do
-seed (ml, g e un); como o schema atual declara quantidades inteiras e não há
-migração acordada para unidades menores, frações são recusadas pelo serviço em
-vez de truncadas ou arredondadas silenciosamente.</p>
-
-<p>O relatório de vendas usa <code>pedido.criado_em</code> como instante da venda, pois o
-schema não possui <code>finalizado_em</code>; uma conclusão real exigirá coluna/migração e
-integração com o serviço de pedidos. Datas sem fuso são interpretadas como UTC e
-as comparações são feitas em UTC. O faturamento usa o <code>preco_cobrado</code> histórico,
-acumulado em centavos inteiros com Decimal, sem <code>SUM</code> de floats.</p>
-
-<p>Os testes incluem HTTP com banco real, rollback, concorrência de reabastecimento,
-migração com referências, estoque, relatório, login e validação de configuração.
-Não substituem teste de implantação nem a implementação das regras de crédito,
-pedido, listagem de produtos e status do cliente.</p>
-
-<h3 id="verificacoes-de-desenvolvimento">Verificações de desenvolvimento</h3>
-
-<div class="pdoc-code codehilite">
-<pre><span></span><code>ruff<span class="w"> </span>check<span class="w"> </span>app<span class="w"> </span>tests
 ruff<span class="w"> </span>format<span class="w"> </span>--check<span class="w"> </span>app<span class="w"> </span>tests
 pytest<span class="w"> </span>-q
 pip-audit<span class="w"> </span>-r<span class="w"> </span>constraints.txt<span class="w"> </span>--no-deps<span class="w"> </span>--disable-pip
 </code></pre>
 </div>
 
-<p><code>requirements.txt</code> contém somente execução; <code>requirements-dev.txt</code> adiciona testes,
-documentação, lint e auditoria. <code>constraints.txt</code> registra as versões verificadas
-no Linux/WSL com Python 3.12. Atualizações devem passar pelos testes e pela auditoria.
-A auditoria consulta avisos conhecidos e não comprova ausência de vulnerabilidades.</p>
+<p>Os testes cobrem controllers isolados (<code>unittest.mock.patch</code>), unidade de estado
+e validações, regressões de migração/segurança/locks e fluxo completo ponta a ponta
+com SQLite real (incluindo cancelamento, concorrência, rollback e reinicialização).</p>
+
+<h2 id="cicd-github-actions">CI/CD (GitHub Actions)</h2>
+
+<p>O workflow <a href=".github/workflows/ci.yml"><code>.github/workflows/ci.yml</code></a> roda a cada
+<strong>push na <code>main</code></strong> e a cada <strong>pull request</strong> direcionado à <code>main</code>, executando
+<code>ruff check app tests</code>, <code>pip-audit -r constraints.txt --no-deps --disable-pip</code> e <code>pytest -q</code>.</p>
+
+<h2 id="documentacao-swagger-pdoc">Documentação (Swagger + pdoc)</h2>
+
+<ul>
+<li><strong>Swagger/OpenAPI</strong>: gerado automaticamente pelo FastAPI em <code>/docs</code>.</li>
+<li><strong>pdoc</strong>: as docstrings de classes e métodos são publicadas em <a href="docs/index.html"><code>docs/index.html</code></a>.</li>
+</ul>
+
+<div class="pdoc-code codehilite">
+<pre><span></span><code>rm<span class="w"> </span>-rf<span class="w"> </span>docs
+pdoc<span class="w"> </span>-o<span class="w"> </span>docs<span class="w"> </span>--docformat<span class="w"> </span>google<span class="w"> </span>app
+cp<span class="w"> </span>docs/app.html<span class="w"> </span>docs/index.html
+</code></pre>
+</div>
+
+<h2 id="autenticacao-do-operador-rn11">Autenticação do operador (RN11)</h2>
+
+<p>O contrato do <code>POST /operador/login</code> é <strong>público</strong>: recebe <code>usuario</code> e <code>senha</code>,
+compara com <code>OPERATOR_USER</code> e <code>OPERATOR_PASSWORD</code> via <code>secrets.compare_digest</code>
+e devolve <code>OPERATOR_TOKEN</code> no corpo <code>{"token": "...", "tipo": "bearer"}</code>.</p>
+
+<p>Todos os demais endpoints de <code>/operador</code> exigem <code>Authorization: Bearer &lt;token&gt;</code>.
+A API recusa iniciar sem as três variáveis de autenticação (<code>OPERATOR_USER</code>,
+<code>OPERATOR_PASSWORD</code>, <code>OPERATOR_TOKEN</code>) ou com banco não inicializado/migrado.</p>
+
+<h2 id="decisoes-tecnicas-e-persistencia">Decisões técnicas e persistência</h2>
+
+<ul>
+<li><strong>FastAPI + Pydantic</strong>: tipagem estática, validação estrita e OpenAPI nativo.</li>
+<li><strong>Padrão State (<code>MaquinaState</code>)</strong>: encapsula regras e transições dos quatro
+estados (<code>PRONTA</code>, <code>PREPARANDO</code>, <code>AGUARDANDO_LIMPEZA</code>, <code>MANUTENCAO</code>).</li>
+<li><strong>Padrão Repository (<code>MaquinaRepository</code>, <code>ProdutoRepository</code>, <code>EstoqueRepository</code>, <code>PedidoRepository</code>)</strong>:
+isola SQL/ORM do domínio dentro de uma unidade de trabalho (<code>BEGIN IMMEDIATE</code>
+para escritas e <code>mode=ro</code> para leituras).</li>
+<li><strong>Aritmética monetária exata</strong>: preços em centavos inteiros (<code>preco_centavos</code>),
+saldo e históricos manipulados com <code>Decimal</code> (sem <code>float</code> para cálculos financeiros).</li>
+<li><strong>Consulte <a href="database/README.md">database/README.md</a></strong> para inicialização,
+migração de bancos legados e configurações (<code>DATABASE_PATH</code>,
+<code>DATABASE_TIMEOUT_SECONDS</code>, <code>CORS_ORIGINS</code>).</li>
+</ul>
 </div>
 
                         <input id="mod-app-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
 
                         <label class="view-source-button" for="mod-app-view-source"><span>View Source</span></label>
 
-                        <div class="pdoc-code codehilite"><pre><span></span><span id="L-1"><a href="#L-1"><span class="linenos">1</span></a><span class="sd">&quot;&quot;&quot;API REST de uma Máquina de Café.</span>
+                        <div class="pdoc-code codehilite"><pre><span></span><span id="L-1"><a href="#L-1"><span class="linenos">1</span></a><span class="sd">"""API REST de uma Máquina de Café.</span>
 </span><span id="L-2"><a href="#L-2"><span class="linenos">2</span></a>
 </span><span id="L-3"><a href="#L-3"><span class="linenos">3</span></a><span class="sd">.. include:: ../README.md</span>
-</span><span id="L-4"><a href="#L-4"><span class="linenos">4</span></a><span class="sd">&quot;&quot;&quot;</span>
+</span><span id="L-4"><a href="#L-4"><span class="linenos">4</span></a><span class="sd">"""</span>
 </span><span id="L-5"><a href="#L-5"><span class="linenos">5</span></a>
-</span><span id="L-6"><a href="#L-6"><span class="linenos">6</span></a><span class="n">__version__</span> <span class="o">=</span> <span class="s2">&quot;0.1.0&quot;</span>
+</span><span id="L-6"><a href="#L-6"><span class="linenos">6</span></a><span class="n">__version__</span> <span class="o">=</span> <span class="s2">"0.1.0"</span>
 </span></pre></div>
 
 

@@ -13,7 +13,7 @@ from app.repositories.operador_repository import transacao, transacao_leitura
 def listar_produtos() -> list[ProdutoAtualizado]:
     """Retorna o cardápio e a disponibilidade das receitas (RN10)."""
     with transacao_leitura() as repositorio:
-        return repositorio.listar_produtos()
+        return repositorio.produtos.listar_produtos()
 
 
 def alterar_preco(produto_id: int, preco: Decimal | float) -> ProdutoAtualizado:
@@ -36,10 +36,10 @@ def alterar_preco(produto_id: int, preco: Decimal | float) -> ProdutoAtualizado:
     except ValueError as exc:
         raise OperacaoInvalidaError(str(exc)) from exc
     with transacao() as repositorio:
-        produto = repositorio.obter_produto(produto_id)
+        produto = repositorio.produtos.obter_produto(produto_id)
         if produto is None:
             raise BebidaNaoEncontradaError("Bebida não encontrada no cardápio.")
-        repositorio.atualizar_preco(produto_id, centavos)
+        repositorio.produtos.atualizar_preco(produto_id, centavos)
         produto["preco"] = centavos / 100
         return produto
 

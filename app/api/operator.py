@@ -18,7 +18,6 @@ from fastapi import APIRouter, Depends, Path, Query
 
 from app.api.deps import get_current_operator
 from app.api.responses import _erro
-from app.core.exceptions import OperacaoInvalidaError
 from app.core.valores import ID_MAXIMO
 from app.schemas.estoque import (
     EstoqueResponse,
@@ -292,14 +291,9 @@ def gerar_relatorio(
         Relatório no formato :class:`app.schemas.relatorio.RelatorioResponse`.
 
     Raises:
-        OperacaoInvalidaError: Se ``inicio`` for posterior a ``fim``.
+        OperacaoInvalidaError: Se ``inicio`` for posterior a ``fim`` ou inválido.
     """
-    try:
-        periodo_invalido = inicio > fim
-    except TypeError:
-        periodo_invalido = True
-    if periodo_invalido:
-        raise OperacaoInvalidaError("O início do período deve ser anterior ou igual ao fim.")
+    relatorio_service.validar_periodo(inicio, fim)
     return relatorio_service.gerar_relatorio(inicio, fim)
 
 

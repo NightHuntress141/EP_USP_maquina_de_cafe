@@ -15,8 +15,27 @@ from app.core.valores import para_centavos
 from app.repositories.operador_repository import transacao_leitura
 
 
+def validar_periodo(inicio: datetime, fim: datetime) -> tuple[datetime, datetime]:
+    """Normaliza ``inicio`` e ``fim`` para UTC e valida a ordem do intervalo.
+
+    Datas sem fuso são interpretadas como UTC, permitindo intervalos que
+    misturam datas com e sem fuso. Limites que causam overflow ao converter
+    para UTC são rejeitados como erro de entrada (HTTP 400).
+    """
+    if not isinstance(inicio, datetime) or not isinstance(fim, datetime):
+        raise OperacaoInvalidaError("O período deve ser informado com datas válidas.")
+    try:
+        inicio_utc = normalizar_utc(inicio)
+        fim_utc = normalizar_utc(fim)
+    except ValueError as exc:
+        raise OperacaoInvalidaError(str(exc)) from exc
+    if inicio_utc > fim_utc:
+        raise OperacaoInvalidaError("O início do período deve ser anterior ou igual ao fim.")
+    return inicio_utc, fim_utc
+
+
 def gerar_relatorio(inicio: datetime, fim: datetime) -> ResultadoRelatorio:
-    """Gera o relatório consolidado de vendas do período.
+    """Gera o relatório consolidado de vendas do período (RN12).
 
     Regras envolvidas:
         RN12 – considera somente pedidos ``CONCLUIDO``, com ``inicio`` e ``fim``
@@ -25,49 +44,28 @@ def gerar_relatorio(inicio: datetime, fim: datetime) -> ResultadoRelatorio:
 
     Decisões de contrato:
         - O instante da venda é ``pedido.criado_em`` porque o schema não possui
-          ``finalizado_em``. Uma conclusão real exigirá coluna/migração e
-          integração com o serviço de pedidos.
+          ``finalizado_em``.
         - Datas sem fuso são interpretadas como UTC e todas as comparações são
           feitas em UTC. Os campos ``inicio`` e ``fim`` devolvidos preservam os
           valores recebidos.
         - Os valores são acumulados em centavos inteiros, a partir de Decimal,
           em vez de ``SUM`` de floats.
-
-    Args:
-        inicio: Início do período (inclusive).
-        fim: Fim do período (inclusive).
-
-    Returns:
-        Relatório no formato aceito por :class:`app.schemas.relatorio.RelatorioResponse`.
-
-    Raises:
-        OperacaoInvalidaError: Se as datas forem inválidas ou se ``inicio > fim``.
-        PersistenciaError: Se houver valor histórico inválido no banco.
     """
-    if not isinstance(inicio, datetime) or not isinstance(fim, datetime):
-        raise OperacaoInvalidaError("O período deve ser informado com datas válidas.")
-    inicio_utc = normalizar_utc(inicio)
-    fim_utc = normalizar_utc(fim)
-    if inicio_utc > fim_utc:
-        raise OperacaoInvalidaError("O início do período deve ser anterior ou igual ao fim.")
-
-    with transacao_leitura() as repositorio:
-        pedidos = repositorio.listar_pedidos_concluidos()
+    inicio_utc, fim_utc = validar_periodo(inicio, fim)
 
     total_centavos = 0
     total_pedidos = 0
     grupos: dict[int, dict[str, int | str]] = {}
-    for pedido in pedidos:
-        if not _no_periodo(pedido, inicio_utc, fim_utc):
-            continue
-        centavos = _centavos_historicos(pedido)
-        total_centavos += centavos
-        total_pedidos += 1
-        grupo = grupos.setdefault(
-            pedido.produto_id, {"nome": pedido.nome, "quantidade": 0, "centavos": 0}
-        )
-        grupo["quantidade"] = int(grupo["quantidade"]) + 1
-        grupo["centavos"] = int(grupo["centavos"]) + centavos
+    with transacao_leitura() as repositorio:
+        for pedido in repositorio.pedidos.iterar_pedidos_concluidos_no_periodo(inicio_utc, fim_utc):
+            centavos = _centavos_historicos(pedido)
+            total_centavos += centavos
+            total_pedidos += 1
+            grupo = grupos.setdefault(
+                pedido.produto_id, {"nome": pedido.nome, "quantidade": 0, "centavos": 0}
+            )
+            grupo["quantidade"] = int(grupo["quantidade"]) + 1
+            grupo["centavos"] = int(grupo["centavos"]) + centavos
 
     por_bebida: list[VendaPorBebida] = [
         {
@@ -87,37 +85,12 @@ def gerar_relatorio(inicio: datetime, fim: datetime) -> ResultadoRelatorio:
     }
 
 
-def _no_periodo(pedido: PedidoConcluido, inicio_utc: datetime, fim_utc: datetime) -> bool:
-    """Verifica se o pedido concluído pertence ao intervalo inclusivo em UTC.
-
-    Args:
-        pedido: Pedido lido do repositório.
-        inicio_utc: Início normalizado para UTC.
-        fim_utc: Fim normalizado para UTC.
-
-    Returns:
-        ``True`` quando ``inicio <= criado_em <= fim``.
-    """
-    criado_em = normalizar_utc(pedido.criado_em)
-    return inicio_utc <= criado_em <= fim_utc
-
-
 def _centavos_historicos(pedido: PedidoConcluido) -> int:
-    """Converte o preço histórico em centavos exatos.
-
-    Args:
-        pedido: Pedido com ``preco_cobrado`` lido do banco.
-
-    Returns:
-        Preço histórico em centavos.
-
-    Raises:
-        PersistenciaError: Se o valor persistido não representar centavos exatos.
-    """
+    """Converte o preço histórico em centavos exatos."""
     try:
         return para_centavos(pedido.preco_cobrado)
     except ValueError as exc:
         raise PersistenciaError("Valor histórico inválido encontrado no banco.") from exc
 
 
-__all__ = ["gerar_relatorio"]
+__all__ = ["gerar_relatorio", "validar_periodo"]

@@ -273,6 +273,7 @@ __all__ = [
     "criar_pedido",
     "devolver_troco",
     "inserir_credito",
+    "inserir_valor_credito",
     "listar_produtos",
     "obter_status",
     "router",

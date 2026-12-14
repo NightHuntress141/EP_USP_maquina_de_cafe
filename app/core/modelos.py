@@ -126,6 +126,7 @@ class ResultadoRelatorio(TypedDict):
     faturamento_total: float
     por_bebida: list[VendaPorBebida]
 
+
 class PedidoPersistido(TypedDict):
     """Pedido lido do banco, convertido para tipos de domínio."""
 
@@ -145,7 +146,13 @@ def normalizar_utc(valor: datetime) -> datetime:
 
     Returns:
         Data/hora com fuso UTC, própria para comparação consistente.
+
+    Raises:
+        ValueError: Se a conversão ultrapassar os limites suportados por ``datetime``.
     """
     if valor.tzinfo is None:
         return valor.replace(tzinfo=timezone.utc)
-    return valor.astimezone(timezone.utc)
+    try:
+        return valor.astimezone(timezone.utc)
+    except OverflowError as exc:
+        raise ValueError("Data fora dos limites permitidos em UTC.") from exc
