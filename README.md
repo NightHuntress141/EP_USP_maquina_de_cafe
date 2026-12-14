@@ -2,139 +2,106 @@
 
 [![CI](https://github.com/NightHuntress141/EP_USP_maquina_de_cafe/actions/workflows/ci.yml/badge.svg)](https://github.com/NightHuntress141/EP_USP_maquina_de_cafe/actions/workflows/ci.yml)
 
-Back-end de uma máquina de café automática desenvolvido em **Python + FastAPI**,
+Back-end de uma máquina de café automática desenvolvido em **Python + FastAPI**
 para a disciplina **ESI — Engenharia de Sistemas de Informação (EACH-USP)**.
-A máquina física é apenas um cliente: toda a inteligência (cardápio, estoque,
-pagamento, preparo, cancelamento, limpeza e manutenção) reside nesta API.
-
-> **Escopo entregue:** todas as regras de negócio (**RN01–RN12**) e todas as
-> rotas do cliente e do operador estão implementadas com persistência em SQLite,
-> padrão **State** para transições operacionais, padrão **Repository** com
-> unidade de trabalho transacional e **235 testes automatizados (94% de cobertura)**.
+Toda a lógica da máquina (cardápio, estoque, pagamento, preparo, cancelamento,
+limpeza e manutenção) reside na API e persiste em SQLite.
 
 ## Arquitetura em camadas
 
 ```text
 app/
-├── main.py                         # FastAPI, CORS, lifespan e handlers globais de erro
+├── main.py                         # FastAPI, CORS, lifespan e handlers de erro
 ├── api/
-│   ├── deps.py                     # Dependência de autenticação Bearer do operador (RN11)
-│   ├── responses.py                # Documentação padronizada de erros no OpenAPI
-│   ├── client.py                   # Controller do fluxo do cliente (público)
-│   └── operator.py                 # Controller do fluxo do operador (autenticado)
+│   ├── deps.py                     # Autenticação Bearer do operador (RN11)
+│   ├── responses.py                # Schemas de erro para OpenAPI
+│   ├── client.py                   # Rotas públicas do cliente
+│   └── operator.py                 # Rotas autenticadas do operador
 ├── schemas/                        # DTOs Pydantic de entrada e saída
-│   ├── credito.py
-│   ├── erro.py
-│   ├── estoque.py
-│   ├── operador.py
-│   ├── pedido.py
-│   ├── produto.py
-│   ├── relatorio.py
-│   └── status.py
-├── services/                       # Camada de domínio e regras de negócio (RN01–RN12)
-│   ├── maquina_state.py            # Padrão State (Pronta, Preparando, AguardandoLimpeza, Manutencao)
-│   ├── maquina_service.py          # Reconciliação de preparos vencidos e proteção de estado
-│   ├── credito_service.py          # Inserção de crédito e devolução de troco (RN01, RN06)
-│   ├── pedido_service.py           # Criação, consulta e cancelamento de pedidos (RN02–RN05)
-│   ├── produto_service.py          # Cardápio e alteração de preço (RN10)
-│   ├── status_service.py           # Consulta de estado e crédito atual
+├── services/                       # Regras de negócio (RN01–RN12)
+│   ├── maquina_state.py            # Padrão State (estados e transições)
+│   ├── maquina_service.py          # Reconciliação de preparos vencidos
+│   ├── credito_service.py          # Crédito e troco (RN01, RN06)
+│   ├── pedido_service.py           # Criação, consulta e cancelamento (RN02–RN05)
+│   ├── produto_service.py          # Cardápio e preço (RN10)
+│   ├── status_service.py           # Estado e crédito atual
 │   ├── operador_service.py         # Login, manutenção e limpeza (RN07, RN08, RN11)
-│   ├── estoque_service.py          # Consulta e reabastecimento de reservatórios (RN09)
-│   └── relatorio_service.py        # Consolidação de vendas por período (RN12)
-├── repositories/                   # Padrão Repository e unidade de trabalho SQLite
-│   ├── database.py                 # Inicialização (init) e migração explícita (migrate)
+│   ├── estoque_service.py          # Reservatórios e reposição (RN09)
+│   └── relatorio_service.py        # Relatório de vendas por período (RN12)
+├── repositories/                   # Padrão Repository e Unit of Work (SQLite)
+│   ├── database.py                 # CLI de inicialização (init) e migração (migrate)
 │   ├── conversores.py              # Conversão segura de datas UTC e Decimal
-│   ├── maquina_repository.py       # MaquinaRepository (estado, crédito, movimentos, limpeza)
-│   ├── produto_repository.py       # ProdutoRepository (cardápio, receitas, preços)
-│   ├── estoque_repository.py       # EstoqueRepository (reservatórios e reabastecimentos)
-│   ├── pedido_repository.py        # PedidoRepository (pedidos, preparos e vendas)
-│   └── operador_repository.py      # Unidade de trabalho (transacao/transacao_leitura) e fachada
+│   ├── maquina_repository.py       # Estado, crédito, movimentos e limpeza
+│   ├── produto_repository.py       # Cardápio, receitas e preços
+│   ├── estoque_repository.py       # Ingredientes e reabastecimentos
+│   ├── pedido_repository.py        # Pedidos, preparos e vendas
+│   └── operador_repository.py      # UnitOfWork e contexto transacional
 └── core/
-    ├── config.py                   # Variáveis de ambiente obrigatórias e CORS
+    ├── config.py                   # Variáveis de ambiente e CORS
     ├── exceptions.py               # Exceções de domínio mapeadas para HTTP
-    ├── modelos.py                  # Enums, dataclasses, TypedDicts e normalização UTC
-    └── valores.py                  # Validação de IDs e conversão exata em centavos
+    ├── modelos.py                  # Enums, modelos de domínio e normalização UTC
+    └── valores.py                  # Validação de IDs e conversão em centavos
 tests/
 ├── conftest.py
-├── test_api_client.py              # Testes isolados do controller do cliente
-├── test_api_operator.py            # Testes isolados do controller do operador
-├── test_fluxo_cliente.py           # Integração completa HTTP + SQLite (RN01–RN12 e concorrência)
-├── test_services_operador.py       # Integração dos serviços de operador com SQLite
-├── test_servicos_estoque_relatorio.py # Estoque, relatório (timezones/overflow/erros) e login
-├── test_state_e_validacoes.py      # Padrão State e validações estritas de entrada
-└── test_regressoes.py              # Regressões de segurança, migração, locks e precisão
+├── test_api_client.py
+├── test_api_operator.py
+├── test_fluxo_cliente.py
+├── test_services_operador.py
+├── test_servicos_estoque_relatorio.py
+├── test_state_e_validacoes.py
+└── test_regressoes.py
 ```
 
-A camada de **API** apenas valida entradas (Pydantic), delega aos **serviços** e
-traduz as exceções de negócio em códigos HTTP. Nenhuma regra de negócio fica nos
-controllers e nenhum SQL fica nos serviços.
+Os controllers validam a entrada via Pydantic, delegam para os serviços e
+contam com handlers globais em `app/main.py` para traduzir `BusinessError` em
+respostas HTTP padronizadas (`{"erro", "mensagem"}`).
 
-Para detalhes arquiteturais, decisões de padrões de projeto e métricas de qualidade, consulte:
-- [Documento de Projeto e Diagrama](DOCUMENTO_DE_PROJETO.md)
+Documentação complementar:
+- [Documento de Projeto](DOCUMENTO_DE_PROJETO.md)
 - [Relatório de Qualidade](RELATORIO_QUALIDADE.md)
+- [Persistência e Migração](database/README.md)
 
-## Endpoints do cliente
+## Endpoints
+
+### Cliente (rotas públicas)
 
 | Método | Rota | Descrição | Sucesso |
 |---|---|---|---|
-| GET | `/produtos` | Cardápio (preço, tempo, disponibilidade) | 200 |
-| GET | `/status` | Estado da máquina e crédito atual | 200 |
-| POST | `/credito/` | Insere crédito e confirma o valor inserido (RN01) | 200 |
+| GET | `/produtos` | Cardápio (preço, tempo de preparo e disponibilidade) | 200 |
+| GET | `/status` | Estado atual da máquina e crédito acumulado | 200 |
 | POST | `/credito` | Insere crédito e retorna o saldo acumulado (RN01) | 200 |
+| POST | `/credito/` | Insere crédito e confirma o valor inserido (RN01) | 200 |
 | POST | `/troco` | Devolve todo o crédito restante e zera o saldo (RN06) | 200 |
-| POST | `/pedidos` | Cria um pedido por `produto_id` ou `produto` (RN02–RN04) | 201 |
-| GET | `/pedidos/{pedido_id}` | Consulta o pedido e seu status calculado sem timer (RN04) | 200 |
-| POST | `/pedidos/{pedido_id}/cancelar` | Cancela pedido `EM_PREPARO`, estorna valor e retém insumos (RN05) | 200 |
+| POST | `/pedidos` | Cria pedido por `produto_id` ou `produto` (RN02–RN04) | 201 |
+| GET | `/pedidos/{pedido_id}` | Consulta o pedido e atualiza preparo vencido (RN04) | 200 |
+| POST | `/pedidos/{pedido_id}/cancelar` | Cancela pedido `EM_PREPARO` e estorna crédito (RN05) | 200 |
 
-Para pedir um cappuccino, consulte `GET /produtos`, envie `{"valor": 10.00}`
-para `POST /credito` (ou `POST /credito/`) e envie `{"produto_id": 4, "acucar": 2}`
-(detalhes completos do pedido) ou `{"produto": "Cappuccino", "acucar": 2}`
-(retorno resumido `{"id": 1}`) para `POST /pedidos`.
+### Operador (`POST /operador/login` público; demais exigem Bearer Token)
 
-A disponibilidade do cardápio considera os insumos da receita, inclusive o copo.
-A quantidade de açúcar escolhida é verificada ao criar o pedido. O preparo
-vencido é reconciliado automaticamente em consultas (`GET /status`, `GET /pedidos/{id}`)
-e antes de crédito, pedido, cancelamento ou entrada em manutenção. Ao concluir
-o 30º preparo, a máquina entra em `AGUARDANDO_LIMPEZA` (RN07).
+| Método | Rota | Descrição | Sucesso |
+|---|---|---|---|
+| POST | `/operador/login` | Autentica contra variáveis de ambiente e devolve token (RN11) | 200 |
+| GET | `/operador/estoque` | Níveis atuais, capacidades e alertas de nível baixo (RN09) | 200 |
+| POST | `/operador/estoque/reabastecer` | Repõe insumo em manutenção respeitando capacidade (RN09) | 200 |
+| PUT | `/operador/produtos/{produto_id}/preco` | Altera o preço de uma bebida (RN10) | 200 |
+| POST | `/operador/manutencao` | Entra (`ENTRAR`) ou sai (`SAIR`) da manutenção (RN08) | 200 |
+| POST | `/operador/limpeza` | Registra a limpeza e zera o contador de 30 preparos (RN07) | 200 |
+| GET | `/operador/relatorio` | Vendas concluídas e faturamento no período ISO 8601 (RN12) | 200 |
 
-## Endpoints do operador
+## Tratamento de erros
 
-Exceto o login, todas as rotas exigem `Authorization: Bearer <token>`.
-
-| Método | Rota | Autenticação | Descrição | Sucesso |
-|---|---|---|---|---|
-| POST | `/operador/login` | pública | Autentica o operador e devolve o token (RN11) | 200 |
-| GET | `/operador/estoque` | Bearer | Consulta níveis, capacidades e alertas de nível baixo (RN09) | 200 |
-| POST | `/operador/estoque/reabastecer` | Bearer | Reabastece um reservatório em manutenção (RN09) | 200 |
-| PUT | `/operador/produtos/{produto_id}/preco` | Bearer | Altera o preço de uma bebida (RN10) | 200 |
-| POST | `/operador/manutencao` | Bearer | Entra ou sai do modo de manutenção (RN08) | 200 |
-| POST | `/operador/limpeza` | Bearer | Registra a limpeza e zera o contador (RN07) | 200 |
-| GET | `/operador/relatorio` | Bearer | Relatório de vendas por período em UTC (RN12) | 200 |
-
-O relatório recebe `inicio` e `fim` como *query parameters* no formato ISO 8601;
-datas sem fuso são tratadas como UTC, intervalos mistos válidos são normalizados
-e períodos inválidos (`inicio > fim` ou overflow de fuso) retornam HTTP 400.
-
-## Tratamento padronizado de erros
-
-O corpo de erro segue o formato `{"erro": SLUG, "mensagem": "..."}`:
+Todas as falhas retornam JSON no formato `{"erro": SLUG, "mensagem": "..."}`:
 
 | Situação | HTTP | `erro` |
 |---|---|---|
-| Dados inválidos (valor de crédito, açúcar fora de 0–3, ID ou período inválido) | 400 | `DADOS_INVALIDOS` |
-| Crédito insuficiente | 402 | `CREDITO_INSUFICIENTE` |
-| Bebida/pedido inexistente | 404 | `BEBIDA_NAO_ENCONTRADA` / `PEDIDO_NAO_ENCONTRADO` |
-| Estoque/copo insuficiente ou máquina ocupada | 409 | `ESTOQUE_INSUFICIENTE` / `MAQUINA_OCUPADA` |
-| Pedido que não está mais em preparo | 409 | `PEDIDO_NAO_CANCELAVEL` |
-| Operação incompatível com o estado da máquina | 409 | `ESTADO_INVALIDO` |
-| Reabastecimento acima da capacidade | 422 | `CAPACIDADE_EXCEDIDA` |
-| Máquina em manutenção ou aguardando limpeza | 503 | `MAQUINA_INDISPONIVEL` |
-| Operador sem token válido ou credenciais inválidas | 401 | `NAO_AUTORIZADO` |
-| Autenticação do operador não configurada | 503 | `SERVICO_INDISPONIVEL` |
-| Banco ausente, não inicializado ou temporariamente bloqueado | 503 | `BANCO_INDISPONIVEL` |
+| Entrada inválida (crédito fora das cédulas, açúcar fora de 0–3, ID/período inválido) | 400 | `DADOS_INVALIDOS` |
+| Credenciais inválidas ou token ausente/inválido | 401 | `NAO_AUTORIZADO` |
+| Crédito insuficiente para o pedido | 402 | `CREDITO_INSUFICIENTE` |
+| Bebida ou pedido inexistente | 404 | `BEBIDA_NAO_ENCONTRADA` / `PEDIDO_NAO_ENCONTRADO` |
+| Estoque insuficiente, máquina ocupada, pedido não cancelável ou transição inválida | 409 | `ESTOQUE_INSUFICIENTE` / `MAQUINA_OCUPADA` / `PEDIDO_NAO_CANCELAVEL` / `ESTADO_INVALIDO` |
+| Reabastecimento acima da capacidade máxima | 422 | `CAPACIDADE_EXCEDIDA` |
+| Máquina em manutenção/aguardando limpeza, configuração ausente ou banco indisponível | 503 | `MAQUINA_INDISPONIVEL` / `SERVICO_INDISPONIVEL` / `BANCO_INDISPONIVEL` |
 | Falha interna de persistência | 500 | `ERRO_INTERNO` |
-
-O mapeamento é centralizado nos *exception handlers* de `app/main.py`.
 
 ## Como rodar
 
@@ -143,26 +110,25 @@ O mapeamento é centralizado nos *exception handlers* de `app/main.py`.
 python3 -m venv .venv
 source .venv/bin/activate   # No Windows: .venv\Scripts\Activate.ps1
 
-# 2. Instalar as dependências
+# 2. Instalar dependências
 pip install -r requirements.txt
 
-# 3. Configurar autenticação e inicializar um banco novo
+# 3. Definir variáveis obrigatórias do operador e inicializar o banco
 export OPERATOR_USER="operador"
 export OPERATOR_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
 export OPERATOR_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python -m app.repositories.database init
 
-# 4. Subir a API
+# 4. Iniciar a API
 uvicorn app.main:app --reload
 ```
 
-- Documentação interativa (Swagger UI): http://127.0.0.1:8000/docs
+- Swagger UI: http://127.0.0.1:8000/docs
 - OpenAPI JSON: http://127.0.0.1:8000/openapi.json
 
 ## Como testar e verificar qualidade
 
 ```bash
-source .venv/bin/activate
 pip install -r requirements-dev.txt
 ruff check app tests
 ruff format --check app tests
@@ -170,20 +136,13 @@ pytest -q
 pip-audit -r constraints.txt --no-deps --disable-pip
 ```
 
-Os testes cobrem controllers isolados (`unittest.mock.patch`), unidade de estado
-e validações, regressões de migração/segurança/locks e fluxo completo ponta a ponta
-com SQLite real (incluindo cancelamento, concorrência, rollback e reinicialização).
+O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) executa essas
+mesmas verificações em todo push e pull request para `main`.
 
-## CI/CD (GitHub Actions)
+## Documentação gerada (`pdoc`)
 
-O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda a cada
-**push na `main`** e a cada **pull request** direcionado à `main`, executando
-`ruff check app tests`, `pip-audit -r constraints.txt --no-deps --disable-pip` e `pytest -q`.
-
-## Documentação (Swagger + pdoc)
-
-- **Swagger/OpenAPI**: gerado automaticamente pelo FastAPI em `/docs`.
-- **pdoc**: as docstrings de classes e métodos são publicadas em [`docs/index.html`](docs/index.html).
+As docstrings do pacote `app` estão publicadas em [`docs/index.html`](docs/index.html).
+Para regenerar:
 
 ```bash
 rm -rf docs
@@ -191,26 +150,10 @@ pdoc -o docs --docformat google app
 cp docs/app.html docs/index.html
 ```
 
-## Autenticação do operador (RN11)
+## Decisões técnicas
 
-O contrato do `POST /operador/login` é **público**: recebe `usuario` e `senha`,
-compara com `OPERATOR_USER` e `OPERATOR_PASSWORD` via `secrets.compare_digest`
-e devolve `OPERATOR_TOKEN` no corpo `{"token": "...", "tipo": "bearer"}`.
-
-Todos os demais endpoints de `/operador` exigem `Authorization: Bearer <token>`.
-A API recusa iniciar sem as três variáveis de autenticação (`OPERATOR_USER`,
-`OPERATOR_PASSWORD`, `OPERATOR_TOKEN`) ou com banco não inicializado/migrado.
-
-## Decisões técnicas e persistência
-
-- **FastAPI + Pydantic**: tipagem estática, validação estrita e OpenAPI nativo.
-- **Padrão State (`MaquinaState`)**: encapsula regras e transições dos quatro
-  estados (`PRONTA`, `PREPARANDO`, `AGUARDANDO_LIMPEZA`, `MANUTENCAO`).
-- **Padrão Repository (`MaquinaRepository`, `ProdutoRepository`, `EstoqueRepository`, `PedidoRepository`)**:
-  isola SQL/ORM do domínio dentro de uma unidade de trabalho (`BEGIN IMMEDIATE`
-  para escritas e `mode=ro` para leituras).
-- **Aritmética monetária exata**: preços em centavos inteiros (`preco_centavos`),
-  saldo e históricos manipulados com `Decimal` (sem `float` para cálculos financeiros).
-- **Consulte [database/README.md](database/README.md)** para inicialização,
-  migração de bancos legados e configurações (`DATABASE_PATH`,
-  `DATABASE_TIMEOUT_SECONDS`, `CORS_ORIGINS`).
+- **Padrão State (`MaquinaState`)**: concentra regras de permissão e transições entre `PRONTA`, `PREPARANDO`, `AGUARDANDO_LIMPEZA` e `MANUTENCAO`.
+- **Padrão Repository + `UnitOfWork`**: isola SQL por entidade (`MaquinaRepository`, `ProdutoRepository`, `EstoqueRepository`, `PedidoRepository`) e garante transações atômicas (`BEGIN IMMEDIATE` para escrita e `mode=ro` para leitura).
+- **Aritmética monetária exata**: preços em centavos inteiros (`preco_centavos`) e operações de saldo/faturamento com `Decimal`, evitando erros de ponto flutuante.
+- **Conclusão sem timer (RN04)**: pedidos guardam `previsao_termino` em UTC; consultas e novas operações reconciliam preparos vencidos sob lock transacional.
+- **Variáveis de ambiente opcionais**: `DATABASE_PATH` (padrão `maquina.db`), `DATABASE_TIMEOUT_SECONDS` (0 a 30, padrão 5) e `CORS_ORIGINS` (origens explícitas separadas por vírgula).

@@ -122,23 +122,5 @@ class PedidoRepository:
                 criado_em=criado_em,
             )
 
-    def listar_pedidos_concluidos(self) -> list[PedidoConcluido]:
-        """Lista todos os pedidos concluídos em ordem de identificador."""
-        linhas = self._conexao.execute(
-            "SELECT p.id, p.produto_id, pr.nome, p.preco_cobrado, p.criado_em "
-            "FROM pedido p JOIN produto pr ON pr.id = p.produto_id "
-            "WHERE p.status = 'CONCLUIDO' ORDER BY p.id"
-        )
-        return [
-            PedidoConcluido(
-                pedido_id=int(linha["id"]),
-                produto_id=int(linha["produto_id"]),
-                nome=str(linha["nome"]),
-                preco_cobrado=converter_decimal(linha["preco_cobrado"]),
-                criado_em=converter_data(linha["criado_em"]),
-            )
-            for linha in linhas
-        ]
-
 
 __all__ = ["PedidoRepository"]

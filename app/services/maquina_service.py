@@ -1,4 +1,4 @@
-"""Estado operacional compartilhado pelas operações do cliente e do operador."""
+"""Reconciliação de preparos vencidos compartilhada entre cliente e operador."""
 
 from __future__ import annotations
 
@@ -6,21 +6,12 @@ from datetime import UTC, datetime
 
 from app.core.exceptions import PersistenciaError
 from app.core.modelos import EstadoMaquina, normalizar_utc
-from app.repositories.operador_repository import OperadorRepository, transacao
+from app.repositories.operador_repository import UnitOfWork, transacao
 from app.services.maquina_state import obter_estado_maquina
 
 
-def concluir_preparo_na_transacao(
-    repositorio: OperadorRepository, agora: datetime | None = None
-) -> bool:
-    """Conclui um preparo vencido dentro de uma transação de escrita aberta.
-
-    Returns:
-        ``True`` se um preparo vencido foi concluído; ``False`` caso contrário.
-
-    Raises:
-        PersistenciaError: Se a data persistida do preparo ultrapassar os limites UTC.
-    """
+def concluir_preparo_na_transacao(repositorio: UnitOfWork, agora: datetime | None = None) -> bool:
+    """Conclui um preparo vencido dentro de uma transação de escrita aberta."""
     maquina = repositorio.maquina.obter_maquina()
     if maquina.estado != EstadoMaquina.PREPARANDO:
         return False
@@ -43,21 +34,9 @@ def concluir_preparo_na_transacao(
 
 
 def concluir_preparo_vencido() -> None:
-    """Reconcilia um preparo vencido antes de avaliar uma nova operação.
-
-    A conclusão é persistida mesmo quando a nova operação for recusada.
-    """
+    """Persiste a conclusão de um preparo vencido antes da próxima operação."""
     with transacao() as repositorio:
         concluir_preparo_na_transacao(repositorio)
 
 
-def exigir_maquina_pronta(estado: EstadoMaquina) -> None:
-    """Aplica os erros públicos dos estados que bloqueiam a operação."""
-    obter_estado_maquina(estado).exigir_pronta()
-
-
-__all__ = [
-    "concluir_preparo_na_transacao",
-    "concluir_preparo_vencido",
-    "exigir_maquina_pronta",
-]
+__all__ = ["concluir_preparo_na_transacao", "concluir_preparo_vencido"]

@@ -8,7 +8,8 @@ from typing import Any
 from app.core.exceptions import OperacaoInvalidaError
 from app.repositories.operador_repository import transacao
 from app.schemas.credito import VALORES_CREDITO_ACEITOS
-from app.services.maquina_service import concluir_preparo_vencido, exigir_maquina_pronta
+from app.services.maquina_service import concluir_preparo_vencido
+from app.services.maquina_state import obter_estado_maquina
 
 LIMITE_CREDITO_MAXIMO = Decimal("50.00")
 
@@ -31,7 +32,7 @@ def adicionar_credito(valor: Decimal) -> float:
     valor_decimal = _para_valor_credito(valor)
     concluir_preparo_vencido()
     with transacao() as repositorio:
-        exigir_maquina_pronta(repositorio.maquina.obter_maquina().estado)
+        obter_estado_maquina(repositorio.maquina.obter_maquina().estado).exigir_pronta()
         saldo = repositorio.maquina.obter_credito() + valor_decimal
         if saldo > LIMITE_CREDITO_MAXIMO:
             raise OperacaoInvalidaError("O crédito acumulado não pode ultrapassar R$ 50,00.")
@@ -41,13 +42,7 @@ def adicionar_credito(valor: Decimal) -> float:
 
 
 def devolver_troco() -> dict[str, Any]:
-    """Devolve todo o crédito restante e zera o saldo (RN06).
-
-    Returns:
-        Dicionário no formato aceito por
-        :class:`app.schemas.credito.TrocoResponse`, com as chaves
-        ``valor_devolvido`` e ``credito``.
-    """
+    """Devolve todo o crédito restante e zera o saldo (RN06)."""
     with transacao() as repositorio:
         credito = repositorio.maquina.obter_credito()
         if credito > 0:

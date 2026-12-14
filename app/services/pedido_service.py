@@ -16,7 +16,7 @@ from app.core.exceptions import (
     PersistenciaError,
 )
 from app.core.valores import validar_id
-from app.repositories.operador_repository import transacao, transacao_leitura
+from app.repositories.operador_repository import UnitOfWork, transacao, transacao_leitura
 from app.schemas.pedido import StatusPedido
 from app.services.maquina_service import (
     concluir_preparo_na_transacao,
@@ -34,14 +34,11 @@ def _validar_id_pedido(pedido_id: int) -> None:
 
 
 def _validar_identificador_produto(produto_id: int | str) -> int | str:
-    """Valida e normaliza o identificador de bebida (ID positivo ou nome não vazio)."""
+    """Valida o identificador de bebida (ID positivo ou nome não vazio)."""
     if isinstance(produto_id, bool):
         raise OperacaoInvalidaError("Identificador do produto inválido.")
     if isinstance(produto_id, int):
-        try:
-            validar_id(produto_id)
-        except ValueError as exc:
-            raise OperacaoInvalidaError(str(exc)) from exc
+        _validar_id_pedido(produto_id)
         return produto_id
     if isinstance(produto_id, str):
         nome = produto_id.strip()
@@ -52,9 +49,9 @@ def _validar_identificador_produto(produto_id: int | str) -> int | str:
 
 
 def _calcular_consumos_pedido(
-    repositorio: Any, produto_id: int, acucar: int
+    repositorio: UnitOfWork, produto_id: int, acucar: int
 ) -> dict[int, tuple[int, int]]:
-    """Monta o mapa de consumo por ingrediente, incluindo as porções extras de açúcar."""
+    """Monta o mapa de consumo por ingrediente, incluindo porções extras de açúcar."""
     receita = repositorio.produtos.obter_receita(produto_id)
     consumos = {ingrediente: (atual, quantidade) for ingrediente, atual, quantidade in receita}
     if acucar:
@@ -67,6 +64,27 @@ def _calcular_consumos_pedido(
             raise EstoqueInsuficienteError("Estoque insuficiente de açúcar.")
         consumos[reservatorio.id] = (reservatorio.quantidade_atual, quantidade)
     return consumos
+
+
+def _resposta_pedido(
+    pedido_id: int,
+    produto: str,
+    acucar: int,
+    status: StatusPedido,
+    preco: Decimal,
+    credito_restante: Decimal,
+    previsao_termino: datetime | None,
+) -> dict[str, Any]:
+    """Formata o retorno padrão compatível com ``PedidoResponse``."""
+    return {
+        "id": pedido_id,
+        "produto": produto,
+        "acucar": acucar,
+        "status": status,
+        "preco": float(preco),
+        "credito_restante": float(credito_restante),
+        "previsao_termino": None if status is StatusPedido.CANCELADO else previsao_termino,
+    }
 
 
 def criar_pedido(produto_id: int | str, acucar: int) -> dict[str, Any]:
@@ -104,31 +122,13 @@ def criar_pedido(produto_id: int | str, acucar: int) -> dict[str, Any]:
         repositorio.maquina.atualizar_credito(saldo)
         repositorio.maquina.registrar_movimento_credito("DEBITO_PEDIDO", preco, pedido_id)
         repositorio.maquina.atualizar_estado(novo_estado)
-        return {
-            "id": pedido_id,
-            "produto": produto["nome"],
-            "acucar": acucar,
-            "status": StatusPedido.EM_PREPARO,
-            "preco": float(preco),
-            "credito_restante": float(saldo),
-            "previsao_termino": termino,
-        }
+        return _resposta_pedido(
+            pedido_id, produto["nome"], acucar, StatusPedido.EM_PREPARO, preco, saldo, termino
+        )
 
 
 def consultar_pedido(pedido_id: int) -> dict[str, Any]:
-    """Consulta um pedido e calcula seu status atual (RN04).
-
-    Args:
-        pedido_id: Identificador do pedido.
-
-    Returns:
-        Dicionário no formato aceito por
-        :class:`app.schemas.pedido.PedidoResponse`.
-
-    Raises:
-        OperacaoInvalidaError: Se ``pedido_id`` for inválido.
-        PedidoNaoEncontradoError: Se o pedido não existir.
-    """
+    """Consulta um pedido e calcula seu status atual (RN04)."""
     _validar_id_pedido(pedido_id)
     concluir_preparo_vencido()
     with transacao_leitura() as repositorio:
@@ -140,39 +140,19 @@ def consultar_pedido(pedido_id: int) -> dict[str, Any]:
         status = StatusPedido(pedido["status"])
     except ValueError as exc:
         raise PersistenciaError("Status de pedido inválido encontrado no banco.") from exc
-    return {
-        "id": pedido["id"],
-        "produto": pedido["produto"],
-        "acucar": pedido["acucar"],
-        "status": status,
-        "preco": float(pedido["preco_cobrado"]),
-        "credito_restante": float(credito),
-        "previsao_termino": (
-            None if status is StatusPedido.CANCELADO else pedido["previsao_termino"]
-        ),
-    }
+    return _resposta_pedido(
+        pedido["id"],
+        pedido["produto"],
+        pedido["acucar"],
+        status,
+        pedido["preco_cobrado"],
+        credito,
+        pedido["previsao_termino"],
+    )
 
 
 def cancelar_pedido(pedido_id: int) -> dict[str, Any]:
-    """Cancela um pedido que esteja EM_PREPARO (RN05).
-
-    O valor cobrado é devolvido ao crédito acumulado, o movimento de estorno é
-    auditado, os ingredientes já consumidos permanecem descontados e a máquina
-    retorna a ``PRONTA``. Se o prazo de preparo já tiver expirado, conclui o
-    preparo antes de recusar o cancelamento.
-
-    Args:
-        pedido_id: Identificador do pedido.
-
-    Returns:
-        Dicionário no formato aceito por
-        :class:`app.schemas.pedido.PedidoResponse`, com status ``CANCELADO``.
-
-    Raises:
-        OperacaoInvalidaError: Se ``pedido_id`` for inválido.
-        PedidoNaoEncontradoError: Se o pedido não existir.
-        PedidoNaoCancelavelError: Se o pedido não estiver ``EM_PREPARO``.
-    """
+    """Cancela um pedido que esteja EM_PREPARO e estorna o valor (RN05)."""
     _validar_id_pedido(pedido_id)
     concluir_preparo_vencido()
 
@@ -198,15 +178,15 @@ def cancelar_pedido(pedido_id: int) -> dict[str, Any]:
             repositorio.maquina.registrar_movimento_credito(
                 "ESTORNO_CANCELAMENTO", pedido["preco_cobrado"], pedido_id
             )
-            resultado = {
-                "id": pedido["id"],
-                "produto": pedido["produto"],
-                "acucar": pedido["acucar"],
-                "status": StatusPedido.CANCELADO,
-                "preco": float(pedido["preco_cobrado"]),
-                "credito_restante": float(novo_credito),
-                "previsao_termino": None,
-            }
+            resultado = _resposta_pedido(
+                pedido["id"],
+                pedido["produto"],
+                pedido["acucar"],
+                StatusPedido.CANCELADO,
+                pedido["preco_cobrado"],
+                novo_credito,
+                None,
+            )
 
     if expirado_no_ato:
         raise PedidoNaoCancelavelError("Apenas pedidos em preparo podem ser cancelados.")
